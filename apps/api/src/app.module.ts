@@ -1,12 +1,14 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { InjectConnection } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { Connection } from 'mongoose';
 import { AuthGuard, Public } from './common/auth';
+import { ErrorsFilter } from './common/errors';
+import { ClientThrottlerGuard } from './common/throttle';
 import { DbModule } from './db/db.module';
 import { AccountModule } from './modules/account';
 import { AdminModule } from './modules/admin';
@@ -50,8 +52,9 @@ class HealthController {
   ],
   controllers: [HealthController],
   providers: [
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: ClientThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_FILTER, useClass: ErrorsFilter },
   ],
 })
 export class AppModule {}

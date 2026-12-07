@@ -7,7 +7,7 @@ import { cx, tx } from '@/lib/format';
 import { useAuth, useBag } from '@/lib/store';
 import { LocaleSwitch } from '../LocaleSwitch';
 import { ThemeToggle } from '../ThemeToggle';
-import { Drawer } from '../ui';
+import { Drawer, useEscape } from '../ui';
 import { BagDrawer } from './BagDrawer';
 
 type Cat = { _id: string; parent: string | null; name: any; slug: string; departments: string[] };
@@ -32,11 +32,17 @@ export function SiteHeader({ ticker, categories }: { ticker: { en: string[]; ar:
     window.addEventListener('scroll', on, { passive: true });
     return () => window.removeEventListener('scroll', on);
   }, []);
-  useEffect(() => {
+  const closeAll = () => {
     setMega(null);
     setMenuOpen(false);
     setSearchOpen(false);
-  }, [pathname]);
+  };
+  useEffect(closeAll, [pathname]);
+  // Links that only change the query (?department=men) keep the pathname, so close on the click as well.
+  const closeOnLink = (e: React.MouseEvent) => {
+    if ((e.target as Element).closest('a')) closeAll();
+  };
+  useEscape(searchOpen || !!mega, closeAll);
   useEffect(() => {
     if (searchOpen) setTimeout(() => inputRef.current?.focus(), 50);
   }, [searchOpen]);
@@ -50,19 +56,20 @@ export function SiteHeader({ ticker, categories }: { ticker: { en: string[]; ar:
   const roots = (dep: string) => categories.filter((c) => !c.parent && c.departments.includes(dep));
   const kids = (id: string, dep: string) => categories.filter((c) => c.parent === id && c.departments.includes(dep));
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!q.trim()) return;
-    router.push(`/search?q=${encodeURIComponent(q.trim())}`);
+  const search = (term: string) => {
+    if (!term.trim()) return;
+    closeAll(); // searching again from the results page keeps the pathname
+    router.push(`/search?q=${encodeURIComponent(term.trim())}`);
   };
 
   return (
     <>
-      <header className="sticky top-0 z-50" onMouseLeave={() => setMega(null)}>
+      <header className="sticky top-0 z-50" onMouseLeave={() => setMega(null)} onClick={closeOnLink}>
         <div className={cx('overflow-hidden bg-ink text-canvas transition-all duration-500', scrolled ? 'max-h-0' : 'max-h-10')}>
-          <div className="marquee flex w-max gap-16 py-2 whitespace-nowrap">
-            {[...items, ...items, ...items].map((x, i) => (
-              <span key={i} className="label text-[10px]">{x}</span>
+          {/* The animation moves by half the strip: an even number of copies, each with its own gap, loops without a jump. */}
+          <div className="marquee flex w-max py-2 whitespace-nowrap">
+            {[...items, ...items, ...items, ...items].map((x, i) => (
+              <span key={i} aria-hidden={i >= items.length} className="label pe-16 text-[10px]">{x}</span>
             ))}
           </div>
         </div>
@@ -132,21 +139,22 @@ export function SiteHeader({ ticker, categories }: { ticker: { en: string[]; ar:
       {/* Search overlay */}
       <AnimatePresence>
         {searchOpen && (
-          <motion.div className="fixed inset-0 z-[60] bg-canvas" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <motion.div role="dialog" aria-modal="true" aria-label={t('search')} className="fixed inset-0 z-[60] bg-canvas" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <div className="flex justify-end p-6">
               <button className="label" onClick={() => setSearchOpen(false)}>{t('close')} ✕</button>
             </div>
-            <form onSubmit={submit} className="mx-auto mt-[12vh] max-w-4xl px-6">
+            <form onSubmit={(e) => { e.preventDefault(); search(q); }} className="mx-auto mt-[12vh] max-w-4xl px-6">
               <input
                 ref={inputRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder={t('searchPlaceholder')}
+                aria-label={t('search')}
                 className="w-full border-b border-ink bg-transparent pb-4 font-display text-4xl outline-none placeholder:text-subtle md:text-6xl"
               />
               <div className="mt-8 flex flex-wrap gap-6">
                 {['Dress', 'فستان', 'Linen', 'Sneakers', 'Abaya'].map((s) => (
-                  <button key={s} type="button" className="label text-muted hover:text-ink" onClick={() => router.push(`/search?q=${encodeURIComponent(s)}`)}>
+                  <button key={s} type="button" className="label text-muted hover:text-ink" onClick={() => search(s)}>
                     {s}
                   </button>
                 ))}
@@ -158,7 +166,7 @@ export function SiteHeader({ ticker, categories }: { ticker: { en: string[]; ar:
 
       {/* Mobile menu */}
       <Drawer open={menuOpen} onClose={() => setMenuOpen(false)} side="start" title={t('menu')}>
-        <div className="space-y-8 px-6 py-8">
+        <div className="space-y-8 px-6 py-8" onClick={closeOnLink}>
           {depts.map((d) => (
             <details key={d.key} className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between font-display text-3xl">

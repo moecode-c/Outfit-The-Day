@@ -3,10 +3,11 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Table, Tabs } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Field, Input, Loading, Select, useLoad } from '@/components/ui';
+import { ErrorText, Field, Input, Loading, Select, useLoad } from '@/components/ui';
 import { api } from '@/lib/api';
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+/** Reports count days in Egypt. */
+const iso = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 
 export default function AdminReports() {
   const t = useTranslations('admin');
@@ -16,7 +17,7 @@ export default function AdminReports() {
   const [from, setFrom] = useState(iso(new Date(Date.now() - 30 * 86_400_000)));
   const [to, setTo] = useState(iso(new Date()));
   const query = `from=${from}&to=${to}${kind === 'sales' ? `&by=${by}` : ''}`;
-  const { data, loading } = useLoad<{ header: string[]; rows: any[][] }>(() => api(`/admin/reports/${kind}?${query}`), [kind, query]);
+  const { data, loading, error } = useLoad<{ header: string[]; rows: any[][] }>(() => api(`/admin/reports/${kind}?${query}`), [kind, query]);
   return (
     <>
       <PageTitle
@@ -43,7 +44,7 @@ export default function AdminReports() {
           </Field>
         )}
       </div>
-      {loading && !data ? <Loading /> : data && (
+      {error ? <ErrorText error={error} /> : loading && !data ? <Loading /> : data && (
         <Table head={data.header} empty={!data.rows.length}>
           {data.rows.map((r, i) => <tr key={i}>{r.map((c, k) => <td key={k} className={typeof c === 'number' ? 'tabular-nums' : ''}>{typeof c === 'number' ? c.toLocaleString('en-EG', { maximumFractionDigits: 2 }) : c}</td>)}</tr>)}
         </Table>

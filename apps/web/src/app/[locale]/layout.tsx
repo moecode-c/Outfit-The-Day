@@ -10,7 +10,9 @@ import { Providers } from '@/lib/store';
 import '../globals.css';
 
 // Fonts are bundled in src/fonts (Google Fonts files, OFL licence) so builds never depend on fonts.googleapis.com.
-const inter = localFont({ src: '../../fonts/inter-latin-var.woff2', weight: '100 900', variable: '--font-inter', display: 'swap' });
+// The Latin fonts opt out of Next's generated Arial fallback: it sits right after them in the font list and Arial has
+// Arabic letters, so Arabic text would stop there and never reach the Arabic fonts.
+const inter = localFont({ src: '../../fonts/inter-latin-var.woff2', weight: '100 900', variable: '--font-inter', display: 'swap', adjustFontFallback: false });
 const playfair = localFont({
   src: [
     { path: '../../fonts/playfair-latin-var.woff2', weight: '400 900', style: 'normal' },
@@ -18,6 +20,7 @@ const playfair = localFont({
   ],
   variable: '--font-playfair',
   display: 'swap',
+  adjustFontFallback: false,
 });
 const plexAr = localFont({
   src: [

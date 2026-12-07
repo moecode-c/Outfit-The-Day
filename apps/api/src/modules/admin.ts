@@ -1,11 +1,11 @@
-import { BadRequestException, Body, Controller, Delete, Get, Module, NotFoundException, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Module, NotFoundException, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import * as argon2 from 'argon2';
 import type { Response } from 'express';
-import { Model, Types } from 'mongoose';
+import { Model } from 'mongoose';
 import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Public, Roles } from '../common/auth';
-import { escapeRegex, paginate, Zod, zI18n, zId } from '../common/util';
+import { addDays, cairoDay, cairoDayStart, escapeRegex, paginate, Zod, zI18n, zId, zImage } from '../common/util';
 import { sendDownload, toXlsx } from '../common/exports';
 import { SettingsService } from '../db/settings.service';
 
@@ -30,8 +30,8 @@ const BannerDto = z.object({
   kicker: zI18n.optional(),
   title: zI18n,
   subtitle: zI18n.optional(),
-  image: z.string().optional(),
-  link: z.string().max(300).optional(),
+  image: zImage.or(z.literal('')).optional(),
+  link: z.string().max(300).regex(/^(\/(?!\/)|https:\/\/|$)/, 'Use a page like /women or an https link').optional(),
   cta: zI18n.optional(),
   sort: z.number().int().default(0),
   active: z.boolean().default(true),
@@ -46,7 +46,9 @@ const GovDto = z.object({
   sort: z.number().int().default(0),
 });
 
-const csv = (rows: any[][]) => '﻿' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+/** Text that a spreadsheet would run as a formula (a brand named "=…") gets a leading apostrophe. */
+const cell = (c: any) => (typeof c === 'string' && /^[=+\-@\t\r]/.test(c) ? `'${c}` : String(c ?? ''));
+const csv = (rows: any[][]) => '﻿' + rows.map((r) => r.map((c) => `"${cell(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
 
 @Controller()
 export class ContentController {
@@ -60,6 +62,10 @@ export class ContentController {
     private readonly settings: SettingsService,
   ) {}
 
+  private async publicLooks() {
+    return { active: true, seller: { $in: await this.sellers.distinct('_id', { status: 'APPROVED' }) } };
+  }
+
   @Public()
   @Get('content/home')
   async home() {
@@ -72,7 +78,7 @@ export class ContentController {
       this.products.find(live).sort({ publishedAt: -1 }).limit(12).select(card).populate(pop).lean(),
       this.products.find(live).sort({ soldCount: -1 }).limit(12).select(card).populate(pop).lean(),
       this.products.find({ ...live, onSale: true }).sort({ updatedAt: -1 }).limit(12).select(card).populate(pop).lean(),
-      this.looks.find({ active: true }).sort({ featured: -1, createdAt: -1 }).limit(6).populate('seller', 'storeName slug').lean(),
+      this.looks.find(await this.publicLooks()).sort({ featured: -1, createdAt: -1 }).limit(6).populate('seller', 'storeName slug').lean(),
       this.sellers.find({ status: 'APPROVED' }).sort({ rating: -1 }).limit(12).select('storeName slug logo banner').lean(),
       s.home.featuredCategories?.length
         ? this.categories.find({ _id: { $in: s.home.featuredCategories }, active: true }).lean()
@@ -97,7 +103,7 @@ export class ContentController {
       lean(this.products.find({ status: 'LIVE', sellerActive: true })),
       lean(this.sellers.find({ status: 'APPROVED' })),
       lean(this.categories.find({ active: true })),
-      this.looks.find({ active: true }).select('_id updatedAt').sort({ updatedAt: -1 }).limit(50000).lean(),
+      this.looks.find(await this.publicLooks()).select('_id updatedAt').sort({ updatedAt: -1 }).limit(50000).lean(),
       lean(this.pages.find()),
     ]);
     return { products, brands, categories, looks, pages };
@@ -207,6 +213,7 @@ export class AdminController {
   @Post('users/:id/block')
   async block(@CurrentUser() me: AuthUser, @Param('id') id: string, @Body(new Zod(z.object({ blocked: z.boolean(), resetCod: z.boolean().optional() }))) b: any) {
     if (id === me.id) throw new BadRequestException('You cannot block yourself');
+    if (!me.perms.includes('*') && (await this.users.exists({ _id: id, role: 'ADMIN' }))) throw new ForbiddenException('Only a super admin can block an admin');
     const patch: any = { blockedAt: b.blocked ? new Date() : null };
     if (b.blocked) patch.refreshHashes = [];
     if (b.resetCod) patch.codFailures = 0;
@@ -222,6 +229,8 @@ export class AdminController {
   ) {
     const existing = await this.users.findOne({ email: b.email.toLowerCase() });
     if (existing) {
+      // One role per account: an admin role would lock the brand owner out of their seller panel.
+      if (existing.role === 'SELLER') throw new BadRequestException('This account runs a brand. Use another email for the admin account.');
       existing.role = 'ADMIN';
       existing.adminPerms = b.perms;
       await existing.save();
@@ -259,7 +268,9 @@ export class AdminController {
   async updateCoupon(@Param('id') id: string, @Body(new Zod(CouponDto)) b: z.infer<typeof CouponDto>) {
     this.checkCoupon(b);
     if (await this.coupons.exists({ code: b.code.toUpperCase(), _id: { $ne: id } })) throw new BadRequestException('Code already exists');
-    return this.coupons.findByIdAndUpdate(id, { ...b, code: b.code.toUpperCase() }, { new: true });
+    const c = await this.coupons.findByIdAndUpdate(id, { ...b, code: b.code.toUpperCase() }, { returnDocument: 'after' });
+    if (!c) throw new NotFoundException();
+    return c;
   }
 
   @AdminPerm('coupons')
@@ -275,6 +286,8 @@ export class AdminController {
 
   private checkCoupon(b: z.infer<typeof CouponDto>) {
     if (b.type === 'PERCENT' && b.value > 100) throw new BadRequestException('Percent cannot exceed 100');
+    // Amounts are whole piasters everywhere else (prices, totals, ledger).
+    if (b.type === 'FIXED' && !Number.isInteger(b.value)) throw new BadRequestException('Enter the amount in whole piasters');
     if (b.scope === 'SELLERS' && !b.sellers.length) throw new BadRequestException('Pick at least one brand');
     if (b.startsAt && b.endsAt && b.endsAt <= b.startsAt) throw new BadRequestException('End must be after start');
   }
@@ -325,8 +338,10 @@ export class AdminController {
   }
   @AdminPerm('content')
   @Put('banners/:id')
-  bannerUpdate(@Param('id') id: string, @Body(new Zod(BannerDto)) b: any) {
-    return this.banners.findByIdAndUpdate(id, b, { new: true });
+  async bannerUpdate(@Param('id') id: string, @Body(new Zod(BannerDto)) b: any) {
+    const banner = await this.banners.findByIdAndUpdate(id, b, { returnDocument: 'after' });
+    if (!banner) throw new NotFoundException();
+    return banner;
   }
   @AdminPerm('content')
   @Delete('banners/:id')
@@ -340,10 +355,16 @@ export class AdminController {
   pageList() {
     return this.pages.find().sort({ slug: 1 }).lean();
   }
+  /** A new page. An address already in use is refused, so it can't replace the page that has it. */
+  @AdminPerm('content')
+  @Post('pages')
+  pageCreate(@Body(new Zod(PageDto)) b: any) {
+    return this.pages.create(b);
+  }
   @AdminPerm('content')
   @Put('pages')
   pageUpsert(@Body(new Zod(PageDto)) b: any) {
-    return this.pages.findOneAndUpdate({ slug: b.slug }, b, { upsert: true, new: true });
+    return this.pages.findOneAndUpdate({ slug: b.slug }, b, { upsert: true, returnDocument: 'after' });
   }
   @AdminPerm('content')
   @Delete('pages/:slug')
@@ -364,8 +385,10 @@ export class AdminController {
   }
   @AdminPerm('settings')
   @Put('governorates/:id')
-  govUpdate(@Param('id') id: string, @Body(new Zod(GovDto)) b: any) {
-    return this.govs.findByIdAndUpdate(id, b, { new: true });
+  async govUpdate(@Param('id') id: string, @Body(new Zod(GovDto)) b: any) {
+    const gov = await this.govs.findByIdAndUpdate(id, b, { returnDocument: 'after' });
+    if (!gov) throw new NotFoundException();
+    return gov;
   }
 
   @AdminPerm('settings')
@@ -378,8 +401,14 @@ export class AdminController {
   @AdminPerm('reports')
   @Get('reports/:kind')
   async report(@Param('kind') kind: string, @Query() q: any, @Res({ passthrough: true }) res: Response) {
-    const from = q.from ? new Date(q.from) : new Date(Date.now() - 30 * 86_400_000);
-    const to = q.to ? new Date(new Date(q.to).getTime() + 86_399_999) : new Date();
+    // Whole days in Egypt, both included.
+    // Date.parse accepts 2026-02-30 (it becomes March 2nd), so the day must survive a round trip.
+    const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+    const fromDay: string = q.from || cairoDay(addDays(new Date(), -30));
+    const toDay: string = q.to || cairoDay();
+    if (!isDay(fromDay) || !isDay(toDay)) throw new BadRequestException('Dates must look like 2026-01-31');
+    const from = cairoDayStart(fromDay);
+    const to = new Date(cairoDayStart(cairoDay(addDays(new Date(`${toDay}T12:00:00Z`), 1))).getTime() - 1);
     const range = { createdAt: { $gte: from, $lte: to } };
     let rows: any[] = [];
     let header: string[] = [];
@@ -424,7 +453,7 @@ export class AdminController {
       rows = data.map((r) => [r.number, r.seller?.storeName?.en, r.reason, r.status, (r.refundAmount ?? 0) / 100, r.flagged ? 'yes' : '', new Date(r.createdAt).toISOString().slice(0, 10)]);
     } else throw new BadRequestException('Unknown report');
 
-    const file = `otd-${kind}-${from.toISOString().slice(0, 10)}-${to.toISOString().slice(0, 10)}`;
+    const file = `otd-${kind}-${fromDay}-${toDay}`;
     if (q.format === 'xlsx') {
       const money = header.map((h, i) => (/EGP|Commission|credits|reversals|Adjustments|Payments|Net/.test(h) ? i : -1)).filter((i) => i >= 0);
       sendDownload(res, await toXlsx([{ name: kind, header, rows, money }]), 'xlsx', file);
@@ -432,7 +461,7 @@ export class AdminController {
     }
     if (q.format === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="otd-${kind}-${from.toISOString().slice(0, 10)}-${to.toISOString().slice(0, 10)}.csv"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${file}.csv"`);
       return csv([header, ...rows]);
     }
     return { header, rows };
@@ -441,5 +470,3 @@ export class AdminController {
 
 @Module({ controllers: [ContentController, AdminController] })
 export class AdminModule {}
-
-export { Types };

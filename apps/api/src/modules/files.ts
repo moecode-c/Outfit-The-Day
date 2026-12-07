@@ -17,10 +17,12 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'crypto';
+import { pipeline, Readable } from 'stream';
 import { memoryStorage } from 'multer';
 import { Model } from 'mongoose';
 import type { NextFunction, Request, Response } from 'express';
 import { AuthUser, CurrentUser } from '../common/auth';
+import { fullSizeKey, Rendition, renditions, VARIANT_WIDTHS } from './images';
 import { createStorage, Storage } from './storage';
 
 export { uploadRoot } from './storage';
@@ -30,7 +32,11 @@ const DOC_TYPES: Record<string, string> = { ...IMAGE_TYPES, 'application/pdf': '
 const MAX_BYTES = 8 * 1024 * 1024;
 const MIME_BY_EXT: Record<string, string> = Object.fromEntries(Object.entries(DOC_TYPES).map(([m, e]) => [e, m]));
 
-const SAFE_KEY = /^[0-9a-f-]{36}\.(jpg|png|webp|avif|pdf)$/;
+// <uuid>.<ext>, or a smaller copy <uuid>-w<width>.webp (see images.ts).
+const SAFE_KEY = new RegExp(`^[0-9a-f-]{36}(\\.(jpg|png|webp|avif|pdf)|-w(${VARIANT_WIDTHS.join('|')})\\.webp)$`);
+
+/** Ends both sides when either fails (storage error, visitor leaves); an unhandled stream error would stop the whole API. */
+const stream = (body: Readable, res: Response) => pipeline(body, res, () => undefined);
 
 /**
  * Uploads. Bytes go to local disk (dev) or Cloudflare R2 (when R2_BUCKET is set), see storage.ts.
@@ -49,10 +55,28 @@ export class FilesService {
     if (!ext) throw new BadRequestException('Unsupported file type');
     if (file.size > MAX_BYTES) throw new BadRequestException('File too large (max 8MB)');
     if (!this.sniff(file.buffer, ext)) throw new BadRequestException('File content does not match its type');
+    if (visibility === 'public') return this.savePublicImage(file.buffer, owner);
+    // Private files (payment proofs, ID documents) are kept byte-for-byte as evidence.
     const key = `${randomUUID()}.${ext}`;
     await this.storage.put(visibility, key, file.buffer, file.mimetype);
     await this.files.create({ key, owner, visibility, mime: file.mimetype, size: file.size, visibleTo: [] });
-    return { key, url: visibility === 'public' ? `/uploads/${key}` : `/api/files/private/${key}` };
+    return { key, url: `/api/files/private/${key}` };
+  }
+
+  /** Re-encodes a public image as WebP in several widths (see images.ts); the URL names the full size. */
+  private async savePublicImage(buffer: Buffer, owner: string) {
+    let out: Rendition[];
+    try {
+      out = await renditions(buffer);
+    } catch {
+      throw new BadRequestException('The image could not be read');
+    }
+    const id = randomUUID();
+    const key = `${id}.webp`;
+    await Promise.all(out.map((r) => this.storage.put('public', `${id}${r.suffix}.webp`, r.body, 'image/webp')));
+    const full = out.find((r) => r.suffix === '')!;
+    await this.files.create({ key, owner, visibility: 'public', mime: 'image/webp', size: full.body.length, visibleTo: [] });
+    return { key, url: `/uploads/${key}` };
   }
 
   /** Magic-number check so renamed executables are rejected. */
@@ -66,20 +90,24 @@ export class FilesService {
     return false;
   }
 
+  /** Key of a link to one of our own files; '' for anything else (other sites, javascript:, …). */
   keyOf(url?: string | null) {
-    return url ? url.split('/').pop()! : '';
+    const key = /^\/(?:api\/files\/private|uploads)\/([^/]+)$/.exec(url ?? '')?.[1] ?? '';
+    return SAFE_KEY.test(key) ? key : '';
   }
 
   /** Make sure a private file belongs to the user before attaching it to something. */
   async assertOwned(url: string, userId: string) {
-    const f = await this.files.findOne({ key: this.keyOf(url) }).lean<any>();
+    const key = this.keyOf(url);
+    const f = key && (await this.files.findOne({ key }).lean<any>());
     if (!f || String(f.owner) !== String(userId)) throw new BadRequestException('Invalid file reference');
     return f;
   }
 
   async share(url: string | undefined | null, userIds: any[]) {
-    if (!url) return;
-    await this.files.updateOne({ key: this.keyOf(url) }, { $addToSet: { visibleTo: { $each: userIds.filter(Boolean) } } });
+    const key = this.keyOf(url);
+    if (!key) return;
+    await this.files.updateOne({ key }, { $addToSet: { visibleTo: { $each: userIds.filter(Boolean) } } });
   }
 
   async readPrivate(key: string, user: AuthUser) {
@@ -99,12 +127,13 @@ export class FilesService {
       const key = req.path.replace(/^\//, '');
       if (!SAFE_KEY.test(key)) return res.status(404).end();
       try {
-        const obj = await this.storage.get('public', key);
+        // A smaller copy that does not exist (image uploaded before copies were made): send the full size.
+        const obj = (await this.storage.get('public', key)) ?? (key.includes('-w') ? await this.storage.get('public', fullSizeKey(key)) : null);
         if (!obj) return res.status(404).end();
         res.setHeader('Content-Type', obj.mime ?? MIME_BY_EXT[key.split('.').pop()!]);
         if (obj.size) res.setHeader('Content-Length', String(obj.size));
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        obj.body.on('error', next).pipe(res);
+        stream(obj.body, res);
       } catch (e) {
         next(e);
       }
@@ -128,7 +157,7 @@ export class FilesController {
     res.setHeader('Content-Type', f.mime);
     res.setHeader('Cache-Control', 'private, max-age=300');
     if (f.size) res.setHeader('Content-Length', String(f.size));
-    f.body.pipe(res);
+    stream(f.body, res);
   }
 }
 

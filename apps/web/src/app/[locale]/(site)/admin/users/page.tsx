@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Table, Tabs } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Badge, Input, Loading, Pager, toast, useLoad } from '@/components/ui';
+import { Badge, Input, Loading, Pager, toast, useAttempt, useLoad } from '@/components/ui';
 import { api, post } from '@/lib/api';
 import { date } from '@/lib/format';
 
@@ -15,7 +15,8 @@ export default function AdminUsers() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const { data, loading, reload } = useLoad<any>(() => api(`/admin/users?role=${role}&page=${page}&q=${encodeURIComponent(q)}`), [role, page, q]);
-  const act = async (u: any, body: any) => { try { await post(`/admin/users/${u._id}/block`, body); toast(tc('done')); reload(); } catch (e: any) { alert(e.message); } };
+  const attempt = useAttempt();
+  const act = (u: any, body: any) => attempt(async () => { await post(`/admin/users/${u._id}/block`, body); toast(tc('done')); reload(); });
   return (
     <>
       <PageTitle>{t('users')}</PageTitle>

@@ -2,7 +2,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Section, Stat, Stats } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Loading, useLoad } from '@/components/ui';
+import { ErrorText, Loading, useLoad } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { api } from '@/lib/api';
 import { money, tx } from '@/lib/format';
@@ -10,7 +10,8 @@ import { money, tx } from '@/lib/format';
 export default function AdminDashboard() {
   const t = useTranslations('admin');
   const locale = useLocale();
-  const { data: d, loading } = useLoad<any>(() => api('/admin/dashboard'), []);
+  const { data: d, loading, error: loadError } = useLoad<any>(() => api('/admin/dashboard'), []);
+  if (loadError && !d) return <ErrorText error={loadError} />;
   if (loading || !d) return <Loading />;
   const alerts: [string, number, string][] = [
     ['pendingSellers', d.alerts.pendingSellers, '/admin/sellers'],

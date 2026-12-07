@@ -4,12 +4,14 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Fragment, useMemo, useState } from 'react';
 import { Link } from '@/i18n/routing';
 import { cx, tx } from '@/lib/format';
-import { useBag } from '@/lib/store';
+import { imgUrl } from '@/lib/image';
+import { MAX_QTY, useBag } from '@/lib/store';
 import { Button, Modal, Price, Stars, toast } from '../ui';
+import { Img } from '../Img';
 import { Heart } from './ProductCard';
 
 const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
-const sortSizes = (a: string, b: string) => {
+export const sortSizes = (a: string, b: string) => {
   const ia = SIZE_ORDER.indexOf(a.toUpperCase());
   const ib = SIZE_ORDER.indexOf(b.toUpperCase());
   if (ia >= 0 && ib >= 0) return ia - ib;
@@ -77,15 +79,22 @@ export function ProductView({ p, compact, onAdded, returnDays = 14 }: { p: any; 
         {compact ? (
           <div className="relative aspect-[3/4] overflow-hidden bg-wash">
             <AnimatePresence mode="wait">
-              <motion.img key={images[active]} src={images[active]} alt="" className="absolute inset-0 h-full w-full object-cover" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+              <motion.img key={images[active]} src={imgUrl(images[active], 800)} alt="" className="absolute inset-0 h-full w-full object-cover" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
             </AnimatePresence>
           </div>
         ) : (
           <div className="grid gap-2 md:grid-cols-2">
             {images.map((src, i) => (
               <motion.div key={colorId + src} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.05 }} className={cx('group relative overflow-hidden bg-wash', i === 0 ? 'md:col-span-2 aspect-[4/5]' : 'aspect-[3/4]')}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={src} alt={tx(p.title, locale)} className="h-full w-full cursor-zoom-in object-cover transition-transform duration-[1500ms] group-hover:scale-[1.06]" loading={i < 2 ? 'eager' : 'lazy'} />
+                <Img
+                  src={src}
+                  alt={tx(p.title, locale)}
+                  // First photo spans the gallery column; the rest sit two per row from md up.
+                  sizes={i === 0 ? '(min-width: 1024px) 55vw, 100vw' : '(min-width: 1024px) 28vw, (min-width: 768px) 50vw, 100vw'}
+                  loading={i < 2 ? 'eager' : 'lazy'}
+                  fetchPriority={i === 0 ? 'high' : undefined}
+                  className="h-full w-full cursor-zoom-in object-cover transition-transform duration-[1500ms] group-hover:scale-[1.06]"
+                />
               </motion.div>
             ))}
           </div>
@@ -94,8 +103,7 @@ export function ProductView({ p, compact, onAdded, returnDays = 14 }: { p: any; 
           <div className="mt-2 flex gap-2">
             {images.map((src, i) => (
               <button key={src} onClick={() => setActive(i)} className={cx('h-16 w-12 overflow-hidden bg-wash', i === active ? 'ring-1 ring-ink' : 'opacity-60')}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={src} alt="" className="h-full w-full object-cover" />
+                <Img src={src} width={400} className="h-full w-full object-cover" />
               </button>
             ))}
           </div>
@@ -128,9 +136,12 @@ export function ProductView({ p, compact, onAdded, returnDays = 14 }: { p: any; 
               <button
                 key={c._id}
                 title={tx(c.name, locale)}
+                aria-label={tx(c.name, locale)}
+                aria-pressed={c._id === colorId}
                 onClick={() => {
                   setColorId(c._id);
                   setSize(null);
+                  setQty(1);
                   setActive(0);
                 }}
                 className={cx('h-9 w-9 rounded-full border p-0.5 transition-all', c._id === colorId ? 'border-ink' : 'border-transparent hover:border-subtle')}
@@ -172,9 +183,9 @@ export function ProductView({ p, compact, onAdded, returnDays = 14 }: { p: any; 
 
         <div className="flex gap-3">
           <div className="flex items-center border border-line">
-            <button className="px-4 py-3" onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
+            <button className="px-4 py-3" aria-label="−" onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
             <span className="w-6 text-center text-sm">{qty}</span>
-            <button className="px-4 py-3" onClick={() => setQty((q) => Math.min(variant?.stock ?? (singleSize ? variants[0]?.stock : 20) ?? 20, q + 1))}>+</button>
+            <button className="px-4 py-3" aria-label="+" onClick={() => setQty((q) => Math.min(MAX_QTY, variant?.stock ?? (singleSize ? variants[0]?.stock : MAX_QTY) ?? MAX_QTY, q + 1))}>+</button>
           </div>
           <Button size="lg" className="flex-1" onClick={add} disabled={variants.every((v: any) => v.stock <= 0)}>
             {variants.every((v: any) => v.stock <= 0) ? t('soldOut') : t('addToBag')}

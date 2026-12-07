@@ -9,6 +9,7 @@ import { Button, ErrorText, Field, FileInput, Input, Loading, Modal, Notice, Rea
 import { Link } from '@/i18n/routing';
 import { api, post } from '@/lib/api';
 import { date, money, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 function OrderDetail() {
   const { number } = useParams<{ number: string }>();
@@ -19,7 +20,7 @@ function OrderDetail() {
   const o = useLoad<any>(() => api(`/orders/${number}`), [number]);
 
   if (o.loading && !o.data) return <Loading />;
-  if (!o.data) return <Notice tone="danger">404</Notice>;
+  if (!o.data) return <ErrorText error={o.error} />;
   const order = o.data;
 
   return (
@@ -93,10 +94,9 @@ function SubOrder({ s, order, reload }: { s: any; order: any; reload: () => void
       <div className="mt-6 divide-y divide-line">
         {s.items.map((i: any) => (
           <div key={i._id} className="flex gap-4 py-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={i.image} alt="" className="h-24 w-18 object-cover" />
+            <Img src={i.image} width={400} className="h-24 w-18 object-cover" />
             <div className="flex-1 text-sm">
-              <Link href={`/p/${i.product}`} className="pointer-events-none">{tx(i.title, locale)}</Link>
+              <p>{tx(i.title, locale)}</p>
               <p className="text-muted">{tx(i.colorName, locale)} · {i.size} · ×{i.qty}</p>
               {i.returnedQty > 0 && <p className="text-xs text-muted">{tr('status.REFUNDED')}: {i.returnedQty}</p>}
               {!i.returnable && <p className="text-xs text-muted">{tr('notReturnable')}</p>}
@@ -202,8 +202,7 @@ function ReturnModal({ s, onClose, onDone }: { s: any; onClose: () => void; onDo
       <div className="space-y-6">
         {eligible.map((i: any) => (
           <div key={i._id} className="flex items-center gap-4 text-sm">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={i.image} alt="" className="h-16 w-12 object-cover" />
+            <Img src={i.image} width={400} className="h-16 w-12 object-cover" />
             <span className="flex-1">{tx(i.title, locale)} · {i.size}</span>
             <Select className="w-16" value={qty[i._id] ?? 0} onChange={(e) => setQty({ ...qty, [i._id]: Number(e.target.value) })}>
               {Array.from({ length: i.qty - i.returnedQty + 1 }, (_, k) => <option key={k} value={k}>{k}</option>)}
@@ -229,9 +228,10 @@ function ReturnModal({ s, onClose, onDone }: { s: any; onClose: () => void; onDo
 }
 
 function PrivatePhotos({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const tc = useTranslations('common');
   return (
     <div className="space-y-2">
-      {value.map((v, i) => <p key={v} className="text-xs">✓ {i + 1} <button className="underline" onClick={() => onChange(value.filter((x) => x !== v))}>✕</button></p>)}
+      {value.map((v, i) => <p key={v} className="text-xs">✓ {i + 1} <button type="button" aria-label={tc('remove')} className="underline" onClick={() => onChange(value.filter((x) => x !== v))}>✕</button></p>)}
       {value.length < 6 && <FileInput key={value.length} onChange={(u) => onChange([...value, u])} accept="image/jpeg,image/png,image/webp" />}
     </div>
   );

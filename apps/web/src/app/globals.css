@@ -50,7 +50,9 @@ body {
 
 @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .marquee { animation: marquee 30s linear infinite; }
-[dir="rtl"] .marquee { animation-direction: reverse; }
+/* In Arabic the strip starts at the right edge, so it moves the other way. */
+@keyframes marquee-rtl { from { transform: translateX(0); } to { transform: translateX(50%); } }
+[dir="rtl"] .marquee { animation-name: marquee-rtl; }
 
 @media (prefers-reduced-motion: reduce) {
   .marquee { animation: none; }

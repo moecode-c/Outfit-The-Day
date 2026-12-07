@@ -30,7 +30,7 @@ export async function Listing({
     if (typeof v === 'string' && v) params[k] = v;
   }
   Object.assign(params, query);
-  const data = await sapi<any>(`/products${qs(params)}`, { revalidate: 15 });
+  const data = await sapi<any>(`/products${qs(params)}`, { revalidate: 15, required: true });
 
   return (
     <div className="px-4 pt-14 md:px-10">

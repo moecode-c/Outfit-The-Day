@@ -16,7 +16,7 @@ export default function StoreSettings() {
   const locale = useLocale();
   const { reload: reloadMe } = useAuth();
   const govs = useGovernorates();
-  const { data: s, loading } = useLoad<any>(() => api('/sellers/me'), []);
+  const { data: s, loading, error: loadError } = useLoad<any>(() => api('/sellers/me'), []);
   const [f, setF] = useState<any>(null);
   const { busy, error, run } = useAction();
 
@@ -31,6 +31,7 @@ export default function StoreSettings() {
     });
   }, [s]);
 
+  if (loadError && !f) return <ErrorText error={loadError} />;
   if (loading || !f) return <Loading />;
   const set = (p: any) => setF({ ...f, ...p });
 
@@ -45,7 +46,7 @@ export default function StoreSettings() {
             await patch('/sellers/me', {
               storeName: f.storeName, description: f.description, returnPolicy: f.returnPolicy,
               logo: f.logo[0] ?? '', banner: f.banner[0] ?? '',
-              phone: f.phone || undefined, email: f.email || undefined, instapayHandle: f.instapayHandle || undefined,
+              phone: f.phone, email: f.email, instapayHandle: f.instapayHandle,
               shipping: {
                 flatFee: fromEgp(f.flatFee), freeAbove: fromEgp(f.freeAbove),
                 perGovernorate: f.zones.filter((z: any) => z.governorate && z.fee !== '').map((z: any) => ({ governorate: z.governorate, fee: fromEgp(z.fee), etaDays: z.etaDays === '' ? undefined : Number(z.etaDays) })),
@@ -65,9 +66,9 @@ export default function StoreSettings() {
           <I18nInput label={t('description')} value={f.description} onChange={(description) => set({ description })} textarea />
           <I18nInput label={t('returnPolicy')} value={f.returnPolicy} onChange={(returnPolicy) => set({ returnPolicy })} textarea />
           <div className="grid gap-6 sm:grid-cols-3">
-            <Field label={ta('phone')}><Input value={f.phone} onChange={(e) => set({ phone: e.target.value })} dir="ltr" /></Field>
-            <Field label={ta('email')}><Input type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} dir="ltr" /></Field>
-            <Field label="InstaPay"><Input value={f.instapayHandle} onChange={(e) => set({ instapayHandle: e.target.value })} dir="ltr" /></Field>
+            <Field label={ta('phone')}><Input required value={f.phone} onChange={(e) => set({ phone: e.target.value })} dir="ltr" /></Field>
+            <Field label={ta('email')}><Input required type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} dir="ltr" /></Field>
+            <Field label="InstaPay"><Input required value={f.instapayHandle} onChange={(e) => set({ instapayHandle: e.target.value })} dir="ltr" /></Field>
           </div>
         </div>
 

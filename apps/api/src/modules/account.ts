@@ -25,6 +25,7 @@ export class AccountController {
   constructor(
     @InjectModel('User') private readonly users: Model<any>,
     @InjectModel('Governorate') private readonly govs: Model<any>,
+    @InjectModel('Product') private readonly products: Model<any>,
   ) {}
 
   @Patch('profile')
@@ -57,8 +58,12 @@ export class AccountController {
     const user = await this.users.findById(u.id);
     const a = user.addresses.id(id);
     if (!a) throw new NotFoundException();
+    if (String(a.governorate) !== b.governorate && !(await this.govs.exists({ _id: b.governorate, active: true }))) {
+      throw new BadRequestException('We do not deliver to this governorate yet');
+    }
     if (b.isDefault) user.addresses.forEach((x: any) => (x.isDefault = false));
-    Object.assign(a, b);
+    // Unticking "default" on the default address keeps it default: checkout preselects one.
+    Object.assign(a, { ...b, isDefault: b.isDefault || a.isDefault });
     await user.save();
     return a;
   }
@@ -79,7 +84,7 @@ export class AccountController {
     const user = await this.users
       .findById(u.id)
       .select('wishlist')
-      .populate({ path: 'wishlist', match: { status: 'LIVE' }, populate: { path: 'seller', select: 'storeName slug' } })
+      .populate({ path: 'wishlist', match: { status: 'LIVE', sellerActive: true }, populate: { path: 'seller', select: 'storeName slug' } })
       .lean<any>();
     return (user?.wishlist ?? []).filter(Boolean);
   }
@@ -92,6 +97,7 @@ export class AccountController {
 
   @Post('wishlist/:productId')
   async addWish(@CurrentUser() u: AuthUser, @Param('productId') pid: string) {
+    if (!(await this.products.exists({ _id: pid, status: 'LIVE', sellerActive: true }))) throw new NotFoundException();
     await this.users.updateOne({ _id: u.id }, { $addToSet: { wishlist: pid } });
     return { ok: true };
   }

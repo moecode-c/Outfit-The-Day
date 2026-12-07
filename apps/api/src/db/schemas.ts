@@ -1,8 +1,14 @@
-import { Schema, Types } from 'mongoose';
+import { Schema } from 'mongoose';
 
 const { ObjectId } = Schema.Types;
 const I18n = { en: { type: String, default: '' }, ar: { type: String, default: '' } };
 const opts = { timestamps: true };
+/**
+ * For records where a repeated save would move money or stock twice: when two requests load the same
+ * record, the second save fails (409, see common/errors.ts) instead of repeating the first one's work.
+ * Code that changes these with updateOne and relies on this must also `$inc: { __v: 1 }`.
+ */
+const lockedOpts = { ...opts, optimisticConcurrency: true };
 
 /* ───────── Users ───────── */
 const AddressSchema = new Schema({
@@ -190,7 +196,7 @@ export const ProductSchema = new Schema(
     sellerActive: { type: Boolean, default: true },
     publishedAt: Date,
   },
-  opts,
+  lockedOpts,
 );
 ProductSchema.index({ status: 1, sellerActive: 1, createdAt: -1 });
 
@@ -311,7 +317,7 @@ export const SubOrderSchema = new Schema(
     deliveredAt: Date,
     address: Schema.Types.Mixed,
   },
-  opts,
+  lockedOpts,
 );
 
 export const PaymentRefSchema = new Schema({ ref: { type: String, unique: true }, kind: String, owner: ObjectId }, opts);
@@ -339,7 +345,7 @@ export const ReturnSchema = new Schema(
     adminNote: String,
     events: [EventSchema],
   },
-  opts,
+  lockedOpts,
 );
 
 export const ReviewSchema = new Schema(
@@ -383,7 +389,7 @@ export const InvoiceSchema = new Schema(
     status: { type: String, enum: ['DUE', 'PAID', 'OVERDUE', 'CREDIT'], default: 'DUE' },
     remindersSent: [String],
   },
-  opts,
+  lockedOpts,
 );
 
 export const SellerPaymentSchema = new Schema(
@@ -399,7 +405,7 @@ export const SellerPaymentSchema = new Schema(
     reason: String,
     recordedBy: { type: ObjectId, ref: 'User' },
   },
-  opts,
+  lockedOpts,
 );
 
 /* ───────── Notifications, content ───────── */
@@ -452,5 +458,3 @@ export const MODELS = [
   { name: 'Page', schema: PageSchema },
   { name: 'Banner', schema: BannerSchema },
 ];
-
-export const oid = (id: string | Types.ObjectId) => new Types.ObjectId(String(id));

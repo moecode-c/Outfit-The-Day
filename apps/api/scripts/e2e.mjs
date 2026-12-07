@@ -47,7 +47,7 @@ function client() {
     patch: (p, b) => call('PATCH', p, b),
     upload: async (visibility = 'private') => {
       // 1x1 PNG
-      const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+      const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000970485973000003e8000003e801b57b526b0000000d494441540899636060606000000005000187a14ed40000000049454e44ae426082', 'hex');
       const fd = new FormData();
       fd.append('file', new Blob([png], { type: 'image/png' }), 'proof.png');
       return call('POST', `/files?visibility=${visibility}`, null, fd);
@@ -175,8 +175,12 @@ const ref = 'IPN' + Date.now();
 await customer.post(`/orders/sub/${ip._id}/proof`, { file: proof.url, referenceNo: ref });
 await kemet.post(`/seller/orders/${ip._id}/payment/reject`, { reason: 'Amount not received' });
 const proof2 = await customer.upload('private');
-await customer.expectFail(() => customer.post(`/orders/sub/${ip._id}/proof`, { file: proof2.url, referenceNo: ref }), 'duplicate reference number blocked');
-await customer.post(`/orders/sub/${ip._id}/proof`, { file: proof2.url, referenceNo: ref + 'B' });
+const resent = await customer.post(`/orders/sub/${ip._id}/proof`, { file: proof2.url, referenceNo: ref });
+ok(resent.paymentStatus === 'PROOF_SUBMITTED', 'a rejected proof can be sent again with the same transfer reference');
+const order3 = await customer.post('/orders', { items: [{ product: B.p._id, variant: B.v._id, qty: 1 }], addressId: addresses[0]._id, paymentMethod: 'INSTAPAY' });
+const other = (await customer.get('/orders/' + order3.number)).subOrders[0];
+await customer.expectFail(() => customer.post(`/orders/sub/${other._id}/proof`, { file: proof2.url, referenceNo: ref }), 'one transfer cannot pay for two orders');
+await customer.post(`/orders/sub/${other._id}/cancel`, { reason: 'Only testing the reference check' });
 const conf = await kemet.post(`/seller/orders/${ip._id}/payment/confirm`, {});
 ok(conf.status === 'CONFIRMED' && conf.paymentStatus === 'CONFIRMED', 'InstaPay confirmed → order confirmed');
 await kemet.post(`/seller/orders/${ip._id}/status`, { status: 'SHIPPED', courier: 'Own rider' });

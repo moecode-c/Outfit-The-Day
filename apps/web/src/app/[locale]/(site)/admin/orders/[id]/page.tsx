@@ -10,16 +10,18 @@ import { Button, ErrorText, Loading, ReasonDialog, Textarea, useAction, useLoad 
 import { Link } from '@/i18n/routing';
 import { api, post } from '@/lib/api';
 import { date, money, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 export default function AdminOrder() {
   const { id } = useParams<{ id: string }>();
   const t = useTranslations('admin');
   const to = useTranslations('orders');
   const locale = useLocale();
-  const { data: s, loading, reload } = useLoad<any>(() => api(`/admin/orders/${id}`), [id]);
+  const { data: s, loading, reload, error: loadError } = useLoad<any>(() => api(`/admin/orders/${id}`), [id]);
   const [note, setNote] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const act = useAction();
+  if (loadError && !s) return <ErrorText error={loadError} />;
   if (loading && !s) return <Loading />;
   if (!s) return null;
   return (
@@ -33,8 +35,7 @@ export default function AdminOrder() {
           <div className="divide-y divide-line border-y border-line">
             {s.items.map((i: any) => (
               <div key={i._id} className="flex gap-4 py-3 text-sm">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={i.image} alt="" className="h-16 w-12 object-cover" />
+                <Img src={i.image} width={400} className="h-16 w-12 object-cover" />
                 <div className="flex-1"><p>{tx(i.title, locale)}</p><p className="text-muted">{tx(i.colorName, locale)} · {i.size} · {i.commissionRate}%</p></div>
                 <p>×{i.qty}</p><p className="w-24 text-end">{money(i.lineTotal, locale)}</p>
               </div>

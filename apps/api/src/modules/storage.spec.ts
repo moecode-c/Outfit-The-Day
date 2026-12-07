@@ -74,6 +74,18 @@ describe('R2Storage', () => {
     expect(await text(got!.body)).toBe('hello');
   });
 
+  it('puts public images at the root of the public bucket when one is configured', async () => {
+    const send = jest.fn().mockResolvedValue({ Body: Readable.from(['x']) });
+    const r2 = new R2Storage({ ...cfg, publicBucket: 'otd-media' }, { send });
+    await r2.put('public', 'x.webp', Buffer.from('x'), 'image/webp');
+    await r2.get('public', 'x.webp');
+    await r2.put('private', 'id.pdf', Buffer.from('%PDF'), 'application/pdf');
+    expect(send.mock.calls[0][0].input).toMatchObject({ Bucket: 'otd-media', Key: 'x.webp' });
+    expect(send.mock.calls[1][0].input).toEqual({ Bucket: 'otd-media', Key: 'x.webp' });
+    // Private files never go to the public bucket.
+    expect(send.mock.calls[2][0].input).toMatchObject({ Bucket: 'otd', Key: 'private/id.pdf' });
+  });
+
   it('returns null for a missing object and rethrows other errors', async () => {
     const missing = Object.assign(new Error('nope'), { name: 'NoSuchKey' });
     expect(await new R2Storage(cfg, { send: jest.fn().mockRejectedValue(missing) } as any).get('public', 'x.png')).toBeNull();

@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: { params: P }): Promise<Metad
 export default async function StaticPage({ params }: { params: P }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const p = await sapi<any>(`/pages/${slug}`, { revalidate: 300 });
+  const p = await sapi<any>(`/pages/${slug}`, { revalidate: 300, required: true });
   if (!p) notFound();
   return (
     <article className="mx-auto max-w-2xl px-4 pt-16">

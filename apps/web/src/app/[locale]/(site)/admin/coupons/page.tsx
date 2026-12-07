@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { egpInput, fromEgp, Table } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Badge, Button, Check, ErrorText, Field, Input, Loading, Modal, Radio, Select, useAction, useLoad } from '@/components/ui';
+import { Badge, Button, Check, ErrorText, Field, Input, Loading, Modal, Radio, Select, useAction, useAttempt, useLoad } from '@/components/ui';
 import { api, del, post, put } from '@/lib/api';
 import { date, money, tx } from '@/lib/format';
 
@@ -11,6 +11,7 @@ export default function AdminCoupons() {
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/admin/coupons'), []);
   const [editing, setEditing] = useState<any>(null);
   return (
@@ -29,7 +30,7 @@ export default function AdminCoupons() {
               <td>{c.active ? <Badge tone="solid">{t('active')}</Badge> : <Badge tone="muted">off</Badge>}</td>
               <td className="whitespace-nowrap text-end">
                 <button className="label me-4 underline underline-offset-4" onClick={() => setEditing(c)}>{tc('edit')}</button>
-                <button className="label text-muted underline underline-offset-4" onClick={async () => { if (confirm(`${tc('delete')} ${c.code}?`)) { await del(`/admin/coupons/${c._id}`); reload(); } }}>{tc('delete')}</button>
+                <button className="label text-muted underline underline-offset-4" onClick={() => confirm(`${tc('delete')} ${c.code}?`) && attempt(async () => { await del(`/admin/coupons/${c._id}`); reload(); })}>{tc('delete')}</button>
               </td>
             </tr>
           ))}
@@ -45,7 +46,8 @@ function CouponModal({ c, onClose, onSaved }: { c: any; onClose: () => void; onS
   const tc = useTranslations('common');
   const locale = useLocale();
   const sellers = useLoad<any[]>(() => api('/admin/sellers?status=APPROVED'), []);
-  const d = (x?: string) => (x ? new Date(x).toISOString().slice(0, 10) : '');
+  // Whole days on the admin's own clock, not UTC.
+  const d = (x?: string) => (x ? new Date(x).toLocaleDateString('en-CA') : '');
   const [f, setF] = useState({
     code: c.code ?? '', type: c.type ?? 'PERCENT', value: c.type === 'FIXED' ? egpInput(c.value) : String(c.value ?? ''),
     maxDiscount: egpInput(c.maxDiscount), minOrder: egpInput(c.minOrder), usageLimit: c.usageLimit ?? '', perCustomerLimit: c.perCustomerLimit ?? '',
@@ -94,7 +96,7 @@ function CouponModal({ c, onClose, onSaved }: { c: any; onClose: () => void; onS
           const body = {
             code: f.code, type: f.type, value: f.type === 'FIXED' ? fromEgp(f.value) : Number(f.value),
             maxDiscount: fromEgp(f.maxDiscount), minOrder: fromEgp(f.minOrder), usageLimit: num(f.usageLimit), perCustomerLimit: num(f.perCustomerLimit),
-            startsAt: f.startsAt || null, endsAt: f.endsAt ? `${f.endsAt}T23:59:59` : null,
+            startsAt: f.startsAt ? new Date(`${f.startsAt}T00:00:00`).toISOString() : null, endsAt: f.endsAt ? new Date(`${f.endsAt}T23:59:59`).toISOString() : null,
             newCustomersOnly: f.newCustomersOnly, excludesDiscounted: f.excludesDiscounted, scope: f.scope, sellers: f.scope === 'SELLERS' ? f.sellers : [], active: f.active,
           };
           if (c._id) await put(`/admin/coupons/${c._id}`, body);

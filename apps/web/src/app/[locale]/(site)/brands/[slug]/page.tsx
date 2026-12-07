@@ -9,6 +9,7 @@ import { Link } from '@/i18n/routing';
 import { tx } from '@/lib/format';
 import { alternates } from '@/lib/seo';
 import { qs, sapi } from '@/lib/server';
+import { Img } from '@/components/Img';
 
 type P = Promise<{ locale: string; slug: string }>;
 
@@ -30,18 +31,16 @@ export default async function BrandPage({ params, searchParams }: { params: P; s
   setRequestLocale(locale);
   const sp = await searchParams;
   const t = await getTranslations();
-  const d = await sapi<any>(`/brands/${slug}${qs({ ...sp, limit: 24 })}`, { revalidate: 15 });
+  const d = await sapi<any>(`/brands/${slug}${qs({ ...sp, limit: 24 })}`, { revalidate: 15, required: true });
   if (!d) notFound();
   const s = d.seller;
   return (
     <>
       <section className="relative h-[60svh] min-h-[420px] overflow-hidden bg-wash">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {s.banner && <img src={s.banner} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+        <Img src={s.banner} sizes="100vw" loading="eager" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover object-[50%_15%]" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
         <Reveal className="absolute bottom-10 start-4 max-w-2xl text-white md:start-10">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {s.logo && <img src={s.logo} alt="" className="mb-6 h-16 w-16 rounded-full object-cover" />}
+          <Img src={s.logo} width={400} loading="eager" className="mb-6 h-16 w-16 rounded-full object-cover" />
           <h1 className="font-display text-6xl md:text-8xl">{tx(s.storeName, locale)}</h1>
           <p className="mt-4 opacity-85">{tx(s.description, locale)}</p>
           {s.ratingCount > 0 && <p className="mt-3 flex items-center gap-2 text-sm"><Stars value={s.rating} /> {s.rating} ({s.ratingCount})</p>}
@@ -54,8 +53,7 @@ export default async function BrandPage({ params, searchParams }: { params: P; s
           <div className="no-scrollbar flex gap-4 overflow-x-auto">
             {d.looks.map((l: any) => (
               <Link key={l._id} href={`/looks/${l._id}`} className="w-60 shrink-0">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={l.cover} alt="" className="aspect-[4/5] w-full object-cover" />
+                <Img src={l.cover} width={400} className="aspect-[4/5] w-full object-cover" />
                 <p className="mt-3 font-display text-xl">{tx(l.title, locale)}</p>
               </Link>
             ))}

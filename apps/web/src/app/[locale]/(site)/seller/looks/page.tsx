@@ -2,14 +2,16 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Button, Check, Empty, ErrorText, Field, I18nInput, ImagesInput, Loading, Modal, useAction, useLoad } from '@/components/ui';
+import { Button, Check, Empty, ErrorText, Field, I18nInput, ImagesInput, Loading, Modal, useAction, useAttempt, useLoad } from '@/components/ui';
 import { api, del, post, put } from '@/lib/api';
 import { cx, firstImage, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 export default function SellerLooks() {
   const t = useTranslations('seller');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/seller/looks'), []);
   const [editing, setEditing] = useState<any>(null);
   return (
@@ -19,13 +21,12 @@ export default function SellerLooks() {
         <div className="grid grid-cols-2 gap-6 md:grid-cols-3">
           {data.map((l) => (
             <div key={l._id} className="group">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={l.cover} alt="" className={cx('aspect-[3/4] w-full object-cover', !l.active && 'opacity-40')} />
+              <Img src={l.cover} width={400} className={cx('aspect-[3/4] w-full object-cover', !l.active && 'opacity-40')} />
               <p className="mt-3 font-display text-xl">{tx(l.title, locale)}</p>
               <p className="text-xs text-muted">{l.products.length} · {l.featured ? '★' : ''}</p>
               <div className="mt-2 flex gap-4">
                 <button className="label underline underline-offset-4" onClick={() => setEditing(l)}>{tc('edit')}</button>
-                <button className="label text-muted underline underline-offset-4" onClick={async () => { if (confirm(`${tc('delete')}?`)) { await del(`/seller/looks/${l._id}`); reload(); } }}>{tc('delete')}</button>
+                <button className="label text-muted underline underline-offset-4" onClick={() => confirm(`${tc('delete')}?`) && attempt(async () => { await del(`/seller/looks/${l._id}`); reload(); })}>{tc('delete')}</button>
               </div>
             </div>
           ))}
@@ -61,8 +62,7 @@ function LookModal({ look, onClose, onSaved }: { look: any; onClose: () => void;
             <div className="grid max-h-80 grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
               {(products.data?.items ?? []).map((p: any) => (
                 <button key={p._id} type="button" onClick={() => toggle(p._id)} className={cx('relative border-2 text-start', f.products.includes(p._id) ? 'border-ink' : 'border-transparent opacity-70 hover:opacity-100')}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={firstImage(p)} alt="" className="aspect-[3/4] w-full object-cover" />
+                  <Img src={firstImage(p)} width={400} className="aspect-[3/4] w-full object-cover" />
                   <span className="line-clamp-1 block p-1 text-[10px]">{tx(p.title, locale)}</span>
                 </button>
               ))}

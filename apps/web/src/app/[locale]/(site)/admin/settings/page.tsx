@@ -13,7 +13,7 @@ export default function AdminSettings() {
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
-  const { data, loading } = useLoad<any>(() => api('/admin/settings'), []);
+  const { data, loading, error: loadError } = useLoad<any>(() => api('/admin/settings'), []);
   const cats = useLoad<any[]>(() => api('/admin/categories'), []);
   const [f, setF] = useState<any>(null);
   const { busy, error, run } = useAction();
@@ -30,6 +30,7 @@ export default function AdminSettings() {
     });
   }, [data]);
 
+  if (loadError && !f) return <ErrorText error={loadError} />;
   if (loading || !f) return <Loading />;
   const set = (p: any) => setF({ ...f, ...p });
   const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);

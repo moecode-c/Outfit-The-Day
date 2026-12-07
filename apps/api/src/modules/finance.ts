@@ -2,10 +2,11 @@ import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module,
 import type { Response } from 'express';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { isValidObjectId, Model, Types } from 'mongoose';
 import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Roles } from '../common/auth';
-import { addDays, egp, randomCode, Zod, zId } from '../common/util';
+import { isDuplicateKey } from '../common/errors';
+import { addDays, cairoDay, egp, randomCode, Zod, zId } from '../common/util';
 import { sendDownload } from '../common/exports';
 import { SettingsService } from '../db/settings.service';
 import { commissionInvoicePdf, statementPdf, statementXlsx } from './documents';
@@ -19,6 +20,7 @@ import { NotifyService } from './notify';
 @Injectable()
 export class FinanceService {
   private readonly log = new Logger('Finance');
+  private billing = false;
 
   constructor(
     @InjectModel('Ledger') readonly ledger: Model<any>,
@@ -37,9 +39,11 @@ export class FinanceService {
   /** Priority: seller override → category (walking up parents) → platform default. */
   async commissionRate(seller: any, categoryId: any): Promise<number> {
     if (seller.commissionRate != null) return seller.commissionRate;
+    const seen = new Set<string>(); // never follow a loop of parents
     let cat = await this.categories.findById(categoryId).lean<any>();
-    while (cat) {
+    while (cat && !seen.has(String(cat._id))) {
       if (cat.commissionRate != null) return cat.commissionRate;
+      seen.add(String(cat._id));
       cat = cat.parent ? await this.categories.findById(cat.parent).lean<any>() : null;
     }
     return this.settings.get('commissionRate');
@@ -50,11 +54,13 @@ export class FinanceService {
     return r[0]?.t ?? 0;
   }
 
-  /** Called when a sub-order becomes DELIVERED. */
+  commissionOf(sub: any): number {
+    return sub.items.reduce((s: number, i: any) => s + Math.round((i.lineTotal * (i.commissionRate ?? 0)) / 100), 0);
+  }
+
+  /** Books the commission. Called once, after a sub-order has been saved as DELIVERED. */
   async onDelivered(sub: any) {
-    const commission = sub.items.reduce((s: number, i: any) => s + Math.round((i.lineTotal * (i.commissionRate ?? 0)) / 100), 0);
-    sub.commissionAmount = commission;
-    const entries: any[] = [{ seller: sub.seller, subOrder: sub._id, type: 'COMMISSION', amount: commission, note: `Order ${sub.number}` }];
+    const entries: any[] = [{ seller: sub.seller, subOrder: sub._id, type: 'COMMISSION', amount: sub.commissionAmount, note: `Order ${sub.number}` }];
     if (sub.couponShare > 0) {
       entries.push({ seller: sub.seller, subOrder: sub._id, type: 'COUPON_CREDIT', amount: -sub.couponShare, note: `Platform-funded coupon on ${sub.number}` });
     }
@@ -79,13 +85,18 @@ export class FinanceService {
   }
 
   async statement(sellerId: any) {
-    const [entries, invoices, payments, balance] = await Promise.all([
+    // An id that is not an ObjectId would otherwise throw inside Promise.all after the other queries
+    // started, and their rejection, never awaited, stops the whole API.
+    if (!isValidObjectId(sellerId)) throw new NotFoundException();
+    const [entries, invoices, payments, balance, byType] = await Promise.all([
       this.ledger.find({ seller: sellerId }).sort({ createdAt: -1 }).limit(500).populate('subOrder', 'number').lean(),
       this.invoices.find({ seller: sellerId }).sort({ createdAt: -1 }).lean(),
       this.payments.find({ seller: sellerId }).sort({ createdAt: -1 }).lean(),
       this.balance(sellerId),
+      // Totals cover the whole ledger, not just the 500 entries listed.
+      this.ledger.aggregate<{ _id: string; t: number }>([{ $match: { seller: new Types.ObjectId(String(sellerId)) } }, { $group: { _id: '$type', t: { $sum: '$amount' } } }]),
     ]);
-    const sum = (t: string) => entries.filter((e: any) => e.type === t).reduce((s: number, e: any) => s + e.amount, 0);
+    const sum = (t: string) => byType.find((e) => e._id === t)?.t ?? 0;
     return {
       balance,
       totals: { commission: sum('COMMISSION'), couponCredits: -sum('COUPON_CREDIT'), reversals: sum('RETURN_REVERSAL'), paid: -sum('PAYMENT') },
@@ -106,28 +117,39 @@ export class FinanceService {
 
   /* ───────── billing cycle ───────── */
   async runBilling(force = false) {
+    if (this.billing) return { created: 0, skipped: true }; // a second run would invoice the same entries again
+    this.billing = true;
+    try {
+      return await this.bill(force);
+    } finally {
+      this.billing = false;
+    }
+  }
+
+  private async bill(force: boolean) {
     const s = await this.settings.all();
     const now = new Date();
     const last = s.lastInvoiceRun ? new Date(s.lastInvoiceRun) : null;
     if (!force && last) {
       const due =
         s.billingCycle === 'MONTHLY'
-          ? now.getMonth() !== last.getMonth() || now.getFullYear() !== last.getFullYear()
-          : now.getTime() - last.getTime() >= 7 * 86_400_000;
+          ? cairoDay(now).slice(0, 7) !== cairoDay(last).slice(0, 7)
+          : // Whole days, so a run that starts a second earlier than last week's is not put off to the next day.
+            Date.parse(cairoDay(now)) - Date.parse(cairoDay(last)) >= 7 * 86_400_000;
       if (!due) return { created: 0, skipped: true };
     }
-    const periodStart = last ?? new Date(0);
     const sellerIds: any[] = await this.ledger.distinct('seller', { invoice: null, type: { $ne: 'PAYMENT' } });
     let created = 0;
     for (const sellerId of sellerIds) {
       const entries = await this.ledger.find({ seller: sellerId, invoice: null, type: { $ne: 'PAYMENT' } }).lean<any[]>();
       if (!entries.length) continue;
+      const periodStart = last ?? new Date(Math.min(...entries.map((e) => +e.createdAt)));
       const periodTotal = entries.reduce((t, e) => t + e.amount, 0);
       const prior = (await this.balance(sellerId)) - periodTotal; // everything except this period
       const amountDue = Math.max(0, periodTotal + Math.min(0, prior));
       const inv = await this.invoices.create({
         seller: sellerId,
-        number: `INV-${now.toISOString().slice(2, 10).replace(/-/g, '')}-${randomCode(5)}`,
+        number: `INV-${cairoDay(now).slice(2).replace(/-/g, '')}-${randomCode(5)}`,
         periodStart,
         periodEnd: now,
         openingBalance: prior,
@@ -138,8 +160,9 @@ export class FinanceService {
       });
       await this.ledger.updateMany({ _id: { $in: entries.map((e) => e._id) } }, { invoice: inv._id });
       const seller = await this.sellers.findById(sellerId).lean<any>();
+      created++;
       await this.notify.notify(
-        seller.user,
+        seller?.user,
         'COMMISSION_INVOICE',
         { en: `Commission invoice ${inv.number}`, ar: `فاتورة العمولة ${inv.number}` },
         '/seller/finance',
@@ -150,7 +173,6 @@ export class FinanceService {
           },
         },
       );
-      created++;
     }
     await this.settings.set({ lastInvoiceRun: now.toISOString() });
     this.log.log(`Billing run: ${created} invoices`);
@@ -167,6 +189,8 @@ export class FinanceService {
       const daysLate = Math.floor((now.getTime() - inv.dueAt.getTime()) / 86_400_000);
       const seller = await this.sellers.findById(inv.seller);
       if (!seller) continue;
+      // The admin waived the amount, or returns and coupons cover it: nothing is actually owed.
+      if ((await this.balance(seller._id)) <= 0) continue;
       const send = async (key: string, title: { en: string; ar: string }, body: { en: string; ar: string }) => {
         if (inv.remindersSent.includes(key)) return;
         inv.remindersSent.push(key);
@@ -224,12 +248,12 @@ export class FinanceService {
     }
   }
 
-  @Cron('0 1 * * *')
+  @Cron('0 1 * * *', { timeZone: 'Africa/Cairo' })
   async billingCron() {
     await this.runBilling().catch((e) => this.log.error(e));
   }
 
-  @Cron('0 9 * * *')
+  @Cron('0 9 * * *', { timeZone: 'Africa/Cairo' })
   async lateCron() {
     await this.enforceLatePayments().catch((e) => this.log.error(e));
   }
@@ -257,12 +281,17 @@ export class SellerFinanceController {
   async pay(@CurrentUser() u: AuthUser, @Body(new Zod(PayDto)) b: z.infer<typeof PayDto>) {
     const s = await this.seller(u);
     await this.f.files.assertOwned(b.file, u.id);
+    if (b.invoice && !(await this.f.invoices.exists({ _id: b.invoice, seller: s._id }))) throw new BadRequestException('Unknown invoice');
+    const ref = b.referenceNo.trim().toUpperCase();
     try {
-      await this.f.refs.create({ ref: b.referenceNo.trim().toUpperCase(), kind: 'SELLER_PAYMENT', owner: s._id });
-    } catch {
-      throw new BadRequestException('This reference number was already used');
+      await this.f.refs.create({ ref, kind: 'SELLER_PAYMENT', owner: s._id });
+    } catch (e) {
+      if (!isDuplicateKey(e)) throw e;
+      // The same transfer may be sent again once the earlier proof was rejected.
+      const mine = await this.f.refs.exists({ ref, owner: s._id });
+      if (!mine || (await this.f.payments.exists({ seller: s._id, referenceNo: ref, status: { $ne: 'REJECTED' } }))) throw new BadRequestException('This reference number was already used');
     }
-    const p = await this.f.payments.create({ ...b, seller: s._id, method: 'INSTAPAY' });
+    const p = await this.f.payments.create({ ...b, referenceNo: ref, seller: s._id, method: 'INSTAPAY' });
     const admins = await this.f.users.find({ role: 'ADMIN' }).select('_id').lean();
     for (const a of admins) await this.f.notify.notify(a._id, 'SELLER_PAYMENT', { en: `Commission payment from ${s.storeName.en}`, ar: `دفعة عمولة من ${s.storeName.ar || s.storeName.en}` }, '/admin/finance');
     return p;
@@ -371,6 +400,7 @@ export class AdminFinanceController {
     @CurrentUser() u: AuthUser,
     @Body(new Zod(z.object({ seller: zId, invoice: zId.optional(), amount: z.number().int().min(1), receiptNo: z.string().min(1).max(60) }))) b: any,
   ) {
+    if (!(await this.f.sellers.exists({ _id: b.seller }))) throw new BadRequestException('Unknown brand');
     const p = await this.f.payments.create({ ...b, method: 'CASH', status: 'CONFIRMED', recordedBy: u.id });
     await this.f.applyPayment(p);
     return p;
@@ -379,7 +409,8 @@ export class AdminFinanceController {
   /** Waive (negative) or charge (positive) a manual amount. */
   @AdminPerm('finance')
   @Post('adjust')
-  adjust(@Body(new Zod(z.object({ seller: zId, amount: z.number().int(), note: z.string().min(2).max(300) }))) b: any) {
+  async adjust(@Body(new Zod(z.object({ seller: zId, amount: z.number().int(), note: z.string().min(2).max(300) }))) b: any) {
+    if (!(await this.f.sellers.exists({ _id: b.seller }))) throw new BadRequestException('Unknown brand');
     return this.f.ledger.create({ ...b, type: 'ADJUSTMENT' });
   }
 

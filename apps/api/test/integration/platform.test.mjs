@@ -60,10 +60,21 @@ describe('file uploads', () => {
     const c = await freshCustomer();
     const up = await c.upload('public');
     assert.equal(up.status, 201);
-    assert.match(up.data.url, /^\/uploads\/.+\.png$/);
-    const img = await fetch(ORIGIN + up.data.url);
-    assert.equal(img.status, 200);
-    assert.equal(img.headers.get('content-type'), 'image/png');
+    // Re-encoded as WebP, with smaller copies beside the full size.
+    assert.match(up.data.url, /^\/uploads\/[0-9a-f-]{36}\.webp$/);
+    for (const url of [up.data.url, up.data.url.replace('.webp', '-w400.webp'), up.data.url.replace('.webp', '-w800.webp')]) {
+      const img = await fetch(ORIGIN + url);
+      assert.equal(img.status, 200, url);
+      assert.equal(img.headers.get('content-type'), 'image/webp');
+      assert.match(img.headers.get('cache-control') ?? '', /immutable/);
+    }
+    assert.equal((await fetch(ORIGIN + up.data.url.replace('.webp', '-w123.webp'))).status, 404);
+  });
+
+  it('compresses JSON responses', async () => {
+    const r = await fetch(API + '/categories', { headers: { 'accept-encoding': 'gzip' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-encoding'), 'gzip');
   });
 
   it('rejects files whose bytes do not match the declared type', async () => {

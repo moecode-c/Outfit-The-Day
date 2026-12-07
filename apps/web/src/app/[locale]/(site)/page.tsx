@@ -7,6 +7,7 @@ import { Link } from '@/i18n/routing';
 import { tx } from '@/lib/format';
 import { alternates } from '@/lib/seo';
 import { sapi } from '@/lib/server';
+import { HoverImg } from '@/components/HoverImg';
 
 export const revalidate = 30;
 
@@ -18,8 +19,13 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations();
-  const data = await sapi<any>('/content/home', { revalidate: 30 });
+  const data = await sapi<any>('/content/home', { revalidate: 30, required: true });
   const hero = data?.banners?.find((b: any) => b.placement === 'HERO');
+  // The banner's own button first, then the departments it does not already lead to.
+  const ctas = [
+    ...(hero?.link ? [[hero.link, tx(hero.cta, locale) || t('home.shopNow')]] : []),
+    ...[['/women', t('home.ctaWomen')], ['/men', t('home.ctaMen')]].filter(([href]) => href !== hero?.link),
+  ];
   const edits = (data?.banners ?? []).filter((b: any) => b.placement === 'EDIT');
 
   return (
@@ -32,8 +38,9 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
           </h1>
           <p className="mt-6 max-w-md text-lg opacity-85">{tx(hero?.subtitle, locale) || t('hero.subtitle')}</p>
           <div className="mt-10 flex flex-wrap gap-4">
-            <Link href="/women" className="label bg-white px-8 py-4 text-black transition-opacity hover:opacity-85">{t('home.ctaWomen')}</Link>
-            <Link href="/men" className="label border border-white px-8 py-4 transition-colors hover:bg-white hover:text-black">{t('home.ctaMen')}</Link>
+            {ctas.slice(0, 3).map(([href, label], i) => (
+              <Link key={href} href={href} className={i ? 'label border border-white px-8 py-4 transition-colors hover:bg-white hover:text-black' : 'label bg-white px-8 py-4 text-black transition-opacity hover:opacity-85'}>{label}</Link>
+            ))}
           </div>
         </Reveal>
       </ParallaxHero>
@@ -41,13 +48,14 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
       {/* Departments triptych */}
       <section className="grid gap-2 px-2 pt-2 md:grid-cols-3">
         {[
-          ['/women', t('nav.women'), 'dept-women'],
-          ['/men', t('nav.men'), 'dept-men'],
-          ['/kids', t('nav.kids'), 'dept-kids'],
-        ].map(([href, label, seed], i) => (
+          ['/women', t('nav.women'), '1779398645672-14d75d0a28e9'],
+          ['/men', t('nav.men'), '1586057708056-6149710c46cd'],
+          ['/kids', t('nav.kids'), '1645777154434-5150e82fe3c6'],
+        ].map(([href, label, photo], i) => (
           <Reveal key={href} delay={i * 0.08}>
             <Link href={href} className="group relative block">
-              <RevealImage src={`https://picsum.photos/seed/${seed}/900/1200?grayscale`} ratio="aspect-[4/5]" />
+              <RevealImage src={`https://images.unsplash.com/photo-${photo}?w=900&h=1125&fit=crop&crop=faces,center&auto=format&q=80`} ratio="aspect-[4/5]" />
+              <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/60 to-transparent" />
               <span className="absolute inset-x-0 bottom-0 flex items-end justify-between p-6 text-white">
                 <span className="font-display text-5xl">{label}</span>
                 <span className="label translate-x-0 transition-transform duration-500 group-hover:translate-x-2 rtl:group-hover:-translate-x-2">→</span>
@@ -126,8 +134,8 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
           <div className="grid grid-cols-1 gap-px border-y border-line bg-line sm:grid-cols-3">
             {data.brands.slice(0, 6).map((b: any) => (
               <Link key={b._id} href={`/brands/${b.slug}`} className="group relative flex aspect-[16/9] items-center justify-center overflow-hidden bg-canvas">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {b.banner && <img src={b.banner} alt="" className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-700 group-hover:opacity-100" />}
+                <HoverImg src={b.banner} sizes="(min-width: 640px) 33vw, 100vw" className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-700" />
+                <span className="absolute inset-0 transition-colors duration-500 group-hover:bg-black/40" />
                 <span className="relative font-display text-3xl transition-colors duration-500 group-hover:text-white md:text-4xl">{tx(b.storeName, locale)}</span>
               </Link>
             ))}

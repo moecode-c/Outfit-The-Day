@@ -57,8 +57,19 @@ export class NotifyService {
     }
   }
 
-  /** In-site notification + optional email in the user's language. */
+  /**
+   * In-site notification + optional email in the user's language. Never throws, and does not wait for
+   * the email provider: what it reports (an order, a payment) has already happened.
+   */
   async notify(userId: any, type: string, title: T, link?: string, email?: { body: T }) {
+    try {
+      await this.deliver(userId, type, title, link, email);
+    } catch (e) {
+      this.log.error(`Could not notify ${userId} (${type}): ${(e as Error).message}`);
+    }
+  }
+
+  private async deliver(userId: any, type: string, title: T, link?: string, email?: { body: T }) {
     if (!userId) return;
     await this.notifications.create({ user: userId, type, title, link });
     if (!email) return;
@@ -66,11 +77,13 @@ export class NotifyService {
     if (!u) return;
     const loc = u.locale === 'ar' ? 'ar' : 'en';
     const url = link ? `${this.webUrl}/${loc}${link}` : undefined;
-    await this.mail(
+    const sent = this.mail(
       u.email,
       `OTD · ${title[loc]}`,
       emailLayout(loc, title[loc], email.body[loc], url ? { label: loc === 'ar' ? 'عرض' : 'View', url } : undefined),
     );
+    if (this.sender) void sent.catch((e: Error) => this.log.error(e.message));
+    else await sent; // outbox only, so it is there when the request answers
   }
 }
 

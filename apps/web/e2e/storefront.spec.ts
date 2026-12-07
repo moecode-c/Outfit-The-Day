@@ -25,6 +25,17 @@ test.describe('storefront', () => {
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   });
 
+  test('Arabic text reaches the bundled Arabic fonts before any Arial fallback', async ({ page }) => {
+    await page.goto('/ar/login');
+    const families = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).fontFamily.split(',').map((f) => f.trim().replace(/["']/g, '')));
+    for (const [selector, arabic] of [['body', /plexAr/i], ['h1', /naskh/i]] as const) {
+      const list = await families(selector);
+      const at = list.findIndex((f) => arabic.test(f));
+      expect(at, `${selector}: ${list.join(', ')}`).toBeGreaterThan(-1);
+      expect(list.slice(0, at).filter((f) => /fallback|arial/i.test(f))).toEqual([]);
+    }
+  });
+
   test('language switch keeps the current page', async ({ page }) => {
     await page.goto('/en/brands');
     await page.getByRole('link', { name: 'العربية' }).first().click();

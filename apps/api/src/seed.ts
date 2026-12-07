@@ -1,8 +1,10 @@
 /**
  * Seeds a local OTD database with reference data + demo content.
- *   pnpm seed            (from repo root)  — safe to re-run: wipes and recreates demo data.
+ *   pnpm seed            (from repo root)
+ * WIPES the database first, so it refuses any database that is not on this computer.
+ * To prepare a production database use `pnpm --filter api setup:prod` (src/setup.ts), which deletes nothing.
  *
- * Demo accounts (local development only — change before any deployment):
+ * Demo accounts (local development only — never in a deployed database):
  *   admin@otd.test     / Admin123!      (super admin)
  *   atelier@otd.test   / Seller123!     (seller: Atelier Nour)
  *   kemet@otd.test     / Seller123!     (seller: Kemet Studio)
@@ -10,6 +12,7 @@
  *   customer@otd.test  / Customer123!   (customer)
  *
  * Most product photos are grayscale placeholders from picsum.photos — replace with real photography.
+ * Banners, look covers and brand banners are free Unsplash photos; brand logos are in apps/web/public/logos.
  * The colored products (Red, Emerald, Blush, Mustard, Sky, Rust, Sunshine) use free Unsplash photos
  * (https://unsplash.com/license) to show how colored clothing sits inside the black-and-white design.
  */
@@ -18,7 +21,9 @@ import * as argon2 from 'argon2';
 import mongoose, { Types } from 'mongoose';
 import { productDerived } from './common/pricing';
 import { normalizeSearch } from './common/util';
+import { GOVERNORATES, insertCategories, PAGES } from './db/reference';
 import { MODELS } from './db/schemas';
+import { assertSeedTarget } from './common/env';
 
 const M: Record<string, mongoose.Model<any>> = {};
 for (const { name, schema } of MODELS) M[name] = mongoose.model(name, schema);
@@ -26,68 +31,21 @@ for (const { name, schema } of MODELS) M[name] = mongoose.model(name, schema);
 const img = (seed: string, w = 900, h = 1200) => `https://picsum.photos/seed/${seed}/${w}/${h}?grayscale`;
 const us = (id: string, w = 900, h = 1200) => `https://images.unsplash.com/photo-${id}?w=${w}&h=${h}&fit=crop&crop=faces,center&auto=format&q=80`;
 
-const GOVS: [string, string, number, number][] = [
-  ['Cairo', 'القاهرة', 5000, 2], ['Giza', 'الجيزة', 5000, 2], ['Alexandria', 'الإسكندرية', 6000, 3], ['Qalyubia', 'القليوبية', 5500, 2],
-  ['Sharqia', 'الشرقية', 6500, 3], ['Dakahlia', 'الدقهلية', 6500, 3], ['Gharbia', 'الغربية', 6500, 3], ['Monufia', 'المنوفية', 6500, 3],
-  ['Beheira', 'البحيرة', 6500, 3], ['Kafr El Sheikh', 'كفر الشيخ', 7000, 4], ['Damietta', 'دمياط', 7000, 4], ['Port Said', 'بورسعيد', 7000, 3],
-  ['Ismailia', 'الإسماعيلية', 7000, 3], ['Suez', 'السويس', 7000, 3], ['Faiyum', 'الفيوم', 7000, 4], ['Beni Suef', 'بني سويف', 7500, 4],
-  ['Minya', 'المنيا', 8000, 4], ['Asyut', 'أسيوط', 8500, 5], ['Sohag', 'سوهاج', 8500, 5], ['Qena', 'قنا', 9000, 5],
-  ['Luxor', 'الأقصر', 9000, 5], ['Aswan', 'أسوان', 9500, 6], ['Red Sea', 'البحر الأحمر', 9500, 5], ['Matrouh', 'مطروح', 9500, 6],
-  ['North Sinai', 'شمال سيناء', 10000, 6], ['South Sinai', 'جنوب سيناء', 10000, 6], ['New Valley', 'الوادي الجديد', 11000, 7],
-];
-const CITIES: Record<string, string[]> = {
-  Cairo: ['Nasr City', 'Heliopolis', 'Maadi', 'Zamalek', 'New Cairo', 'Downtown', 'Shubra', 'Mokattam'],
-  Giza: ['Dokki', 'Mohandessin', '6th of October', 'Sheikh Zayed', 'Haram', 'Agouza'],
-  Alexandria: ['Smouha', 'Sidi Gaber', 'Stanley', 'Miami', 'Agami', 'Gleem'],
-};
-
-type Cat = { slug: string; en: string; ar: string; deps: string[]; children?: Cat[]; returnable?: boolean };
-const CATEGORIES: Cat[] = [
-  { slug: 'clothing', en: 'Clothing', ar: 'ملابس', deps: ['WOMEN', 'MEN', 'KIDS'], children: [
-    { slug: 'dresses', en: 'Dresses', ar: 'فساتين', deps: ['WOMEN', 'KIDS'] },
-    { slug: 'tops', en: 'Tops & Shirts', ar: 'بلوزات وقمصان', deps: ['WOMEN', 'MEN', 'KIDS'] },
-    { slug: 'knitwear', en: 'Knitwear', ar: 'تريكو', deps: ['WOMEN', 'MEN'] },
-    { slug: 'trousers', en: 'Trousers', ar: 'بناطيل', deps: ['WOMEN', 'MEN', 'KIDS'] },
-    { slug: 'outerwear', en: 'Coats & Jackets', ar: 'معاطف وجواكت', deps: ['WOMEN', 'MEN', 'KIDS'] },
-    { slug: 'modest', en: 'Modest Wear', ar: 'ملابس محتشمة', deps: ['WOMEN'] },
-    { slug: 'swimwear', en: 'Swimwear', ar: 'ملابس سباحة', deps: ['WOMEN', 'MEN'], returnable: false },
-    { slug: 'underwear', en: 'Underwear & Lingerie', ar: 'ملابس داخلية', deps: ['WOMEN', 'MEN'], returnable: false },
-  ] },
-  { slug: 'shoes', en: 'Shoes', ar: 'أحذية', deps: ['WOMEN', 'MEN', 'KIDS'], children: [
-    { slug: 'sneakers', en: 'Sneakers', ar: 'سنيكرز', deps: ['WOMEN', 'MEN', 'KIDS'] },
-    { slug: 'heels', en: 'Heels', ar: 'كعب عالي', deps: ['WOMEN'] },
-    { slug: 'loafers', en: 'Loafers', ar: 'لوفر', deps: ['WOMEN', 'MEN'] },
-  ] },
-  { slug: 'bags', en: 'Bags', ar: 'حقائب', deps: ['WOMEN', 'MEN'] },
-  { slug: 'accessories', en: 'Accessories', ar: 'إكسسوارات', deps: ['WOMEN', 'MEN', 'KIDS'], children: [
-    { slug: 'jewellery', en: 'Jewellery', ar: 'مجوهرات', deps: ['WOMEN', 'MEN'] },
-    { slug: 'scarves', en: 'Scarves & Hijabs', ar: 'أوشحة وطرح', deps: ['WOMEN'] },
-    { slug: 'belts', en: 'Belts', ar: 'أحزمة', deps: ['WOMEN', 'MEN'] },
-  ] },
-];
-
 const SIZES = { apparel: ['XS', 'S', 'M', 'L', 'XL'], shoes: ['38', '39', '40', '41', '42', '43'], kids: ['2Y', '4Y', '6Y', '8Y', '10Y'], one: ['ONE SIZE'] };
 
 async function main() {
-  await mongoose.connect(process.env.MONGODB_URI ?? 'mongodb://localhost:27017/otd');
+  const uri = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/otd';
+  assertSeedTarget(uri); // this deletes everything: never a hosted database by accident
+  await mongoose.connect(uri);
   console.log('Connected. Resetting collections…');
   for (const m of Object.values(M)) await m.deleteMany({});
   for (const m of Object.values(M)) await m.syncIndexes();
 
   // Governorates
-  const govs = await M.Governorate.insertMany(
-    GOVS.map(([en, ar, fee, eta], i) => ({ name: { en, ar }, cities: CITIES[en] ?? [], shippingFee: fee, etaDays: eta, sort: i })),
-  );
+  const govs = await M.Governorate.insertMany(GOVERNORATES);
 
   // Categories
-  const cats: Record<string, any> = {};
-  let sort = 0;
-  const insertCat = async (c: Cat, parent: any = null) => {
-    const doc = await M.Category.create({ slug: c.slug, name: { en: c.en, ar: c.ar }, departments: c.deps, parent, sort: sort++, returnable: c.returnable !== false, image: img(`cat-${c.slug}`, 800, 1000) });
-    cats[c.slug] = doc;
-    for (const ch of c.children ?? []) await insertCat(ch, doc._id);
-  };
-  for (const c of CATEGORIES) await insertCat(c);
+  const cats = await insertCategories(M.Category, (slug) => img(`cat-${slug}`, 800, 1000));
 
   // Users
   const hash = (p: string) => argon2.hash(p);
@@ -99,9 +57,9 @@ async function main() {
   });
 
   const brandDefs = [
-    { email: 'atelier@otd.test', phone: '01000000002', en: 'Atelier Nour', ar: 'أتيليه نور', slug: 'atelier-nour', dEn: 'Quiet tailoring and modest silhouettes, cut in Cairo.', dAr: 'تفصيل هادئ وقصّات محتشمة، مصنوعة في القاهرة.' },
-    { email: 'kemet@otd.test', phone: '01000000003', en: 'Kemet Studio', ar: 'كيميت ستوديو', slug: 'kemet-studio', dEn: 'Contemporary menswear and unisex essentials in Egyptian cotton.', dAr: 'ملابس رجالية معاصرة وأساسيات للجنسين من القطن المصري.' },
-    { email: 'mini@otd.test', phone: '01000000004', en: 'Mini Nile', ar: 'ميني نايل', slug: 'mini-nile', dEn: 'Soft, durable clothing for little ones.', dAr: 'ملابس ناعمة ومتينة للصغار.' },
+    { email: 'atelier@otd.test', phone: '01000000002', en: 'Atelier Nour', ar: 'أتيليه نور', slug: 'atelier-nour', banner: '1736342182213-6c037467cb38', dEn: 'Quiet tailoring and modest silhouettes, cut in Cairo.', dAr: 'تفصيل هادئ وقصّات محتشمة، مصنوعة في القاهرة.' },
+    { email: 'kemet@otd.test', phone: '01000000003', en: 'Kemet Studio', ar: 'كيميت ستوديو', slug: 'kemet-studio', banner: '1777886582867-57b5ce2e8836', dEn: 'Contemporary menswear and unisex essentials in Egyptian cotton.', dAr: 'ملابس رجالية معاصرة وأساسيات للجنسين من القطن المصري.' },
+    { email: 'mini@otd.test', phone: '01000000004', en: 'Mini Nile', ar: 'ميني نايل', slug: 'mini-nile', banner: '1758782213532-bbb5fd89885e', dEn: 'Soft, durable clothing for little ones.', dAr: 'ملابس ناعمة ومتينة للصغار.' },
   ];
   const sellers: any[] = [];
   for (const b of brandDefs) {
@@ -109,7 +67,7 @@ async function main() {
     sellers.push(
       await M.Seller.create({
         user: u._id, storeName: { en: b.en, ar: b.ar }, slug: b.slug, ownerName: u.name, phone: b.phone, email: b.email, businessAddress: 'Cairo, Egypt',
-        instapayHandle: `${b.slug.replace('-', '')}@instapay`, status: 'APPROVED', logo: img(`${b.slug}-logo`, 400, 400), banner: img(`${b.slug}-banner`, 1800, 800),
+        instapayHandle: `${b.slug.replace('-', '')}@instapay`, status: 'APPROVED', logo: `/logos/${b.slug}.svg`, banner: us(b.banner, 1800, 1000),
         description: { en: b.dEn, ar: b.dAr },
         returnPolicy: { en: 'Returns accepted within 14 days, unworn with tags.', ar: 'نقبل الإرجاع خلال ١٤ يومًا بشرط عدم الاستخدام ووجود البطاقات.' },
         shipping: { flatFee: null, freeAbove: 300000, perGovernorate: [] },
@@ -204,16 +162,16 @@ async function main() {
   }
 
   await M.Look.insertMany([
-    { seller: nour._id, title: { en: 'The Quiet Office', ar: 'إطلالة المكتب الهادئة' }, description: { en: 'Soft tailoring for long days.', ar: 'تفصيل ناعم لأيام طويلة.' }, cover: img('look-office', 1200, 1500), products: [products[2]._id, products[3]._id, products[5]._id, products[6]._id], featured: true },
-    { seller: kemet._id, title: { en: 'Weekend in Zamalek', ar: 'عطلة في الزمالك' }, description: { en: 'Easy layers, good shoes.', ar: 'طبقات مريحة وحذاء جيد.' }, cover: img('look-zamalek', 1200, 1500), products: [products[8]._id, products[10]._id, products[12]._id], featured: true },
+    { seller: nour._id, title: { en: 'The Quiet Office', ar: 'إطلالة المكتب الهادئة' }, description: { en: 'Soft tailoring for long days.', ar: 'تفصيل ناعم لأيام طويلة.' }, cover: us('1751399566412-ad1194241c5c', 1200, 1500), products: [products[2]._id, products[3]._id, products[5]._id, products[6]._id], featured: true },
+    { seller: kemet._id, title: { en: 'Weekend in Zamalek', ar: 'عطلة في الزمالك' }, description: { en: 'Easy layers, good shoes.', ar: 'طبقات مريحة وحذاء جيد.' }, cover: us('1621022214154-c869ea930691', 1200, 1500), products: [products[8]._id, products[10]._id, products[12]._id], featured: true },
     { seller: nour._id, title: { en: 'Evening, Simply', ar: 'المساء ببساطة' }, cover: us('1527189919029-aeb3d997547d', 1200, 1500), products: [products[0]._id, products[6]._id, products[5]._id] },
   ]);
 
   await M.Banner.insertMany([
     { placement: 'HERO', kicker: { en: 'Autumn / Winter 2026', ar: 'خريف / شتاء ٢٠٢٦' }, title: { en: 'Dress the day.', ar: 'تأنّق ليومك.' }, subtitle: { en: 'Egypt’s independent fashion houses, curated in one place.', ar: 'دور الأزياء المصرية المستقلة، في مكان واحد.' }, image: us('1662532577856-e8ee8b138a8b', 2000, 1300), link: '/women', cta: { en: 'Shop Women', ar: 'تسوّقي للنساء' } },
     { placement: 'EDIT', title: { en: 'New In', ar: 'وصل حديثًا' }, image: us('1590343104492-972a3169bc98', 1200, 1500), link: '/search?sort=newest' },
-    { placement: 'EDIT', title: { en: 'Complete the Look', ar: 'أكمل الإطلالة' }, image: img('edit-looks', 1200, 1600), link: '/looks' },
-    { placement: 'EDIT', title: { en: 'Designers to Know', ar: 'مصممون يجب أن تعرفهم' }, image: img('edit-brands', 1600, 1000), link: '/brands' },
+    { placement: 'EDIT', title: { en: 'Complete the Look', ar: 'أكمل الإطلالة' }, image: us('1618244985759-a8a1dc26bce3', 1200, 1600), link: '/looks' },
+    { placement: 'EDIT', title: { en: 'Designers to Know', ar: 'مصممون يجب أن تعرفهم' }, image: us('1753162657110-753418a3840b', 1600, 1000), link: '/brands' },
   ]);
 
   await M.Coupon.insertMany([
@@ -221,19 +179,7 @@ async function main() {
     { code: 'NOUR15', type: 'PERCENT', value: 15, scope: 'SELLERS', sellers: [nour._id], excludesDiscounted: true },
   ]);
 
-  const placeholder = (en: string, ar: string) => ({
-    en: `<p>${en}</p><p><em>Placeholder text — to be replaced with copy reviewed by an Egyptian lawyer before launch.</em></p>`,
-    ar: `<p>${ar}</p><p><em>نص مؤقت — سيتم استبداله بنص يراجعه محامٍ مصري قبل الإطلاق.</em></p>`,
-  });
-  await M.Page.insertMany([
-    { slug: 'about', title: { en: 'About OTD', ar: 'عن OTD' }, body: placeholder('Outfit The Day brings Egypt’s independent fashion houses together in one curated destination.', 'يجمع Outfit The Day دور الأزياء المصرية المستقلة في وجهة واحدة مختارة بعناية.') },
-    { slug: 'contact', title: { en: 'Contact', ar: 'تواصل معنا' }, body: placeholder('Email hello@otd.eg — we reply within one working day.', 'راسلنا على hello@otd.eg — نرد خلال يوم عمل.') },
-    { slug: 'terms', title: { en: 'Terms & Conditions', ar: 'الشروط والأحكام' }, body: placeholder('These terms govern your use of OTD.', 'تحكم هذه الشروط استخدامك لـ OTD.') },
-    { slug: 'privacy', title: { en: 'Privacy Policy', ar: 'سياسة الخصوصية' }, body: placeholder('How we collect and protect your data.', 'كيف نجمع بياناتك ونحميها.') },
-    { slug: 'returns', title: { en: 'Return Policy', ar: 'سياسة الإرجاع' }, body: placeholder('Return within 14 days of delivery. The brand covers return shipping for faulty or wrong items; otherwise the customer does. Underwear and swimwear are final sale.', 'يمكنك الإرجاع خلال ١٤ يومًا من الاستلام. تتحمل الماركة تكلفة الشحن للمنتجات المعيبة أو الخاطئة، وفيما عدا ذلك يتحملها العميل. الملابس الداخلية وملابس السباحة غير قابلة للإرجاع.') },
-    { slug: 'faq', title: { en: 'FAQ', ar: 'الأسئلة الشائعة' }, body: placeholder('How does InstaPay work? Send the exact amount to the brand’s InstaPay handle and upload the screenshot.', 'كيف يعمل إنستاباي؟ أرسل المبلغ بالضبط إلى حساب الماركة وارفع صورة التحويل.') },
-    { slug: 'seller-agreement', title: { en: 'Seller Agreement', ar: 'اتفاقية البائع' }, body: placeholder('Commission, billing cycle, late payment and suspension terms for brands selling on OTD.', 'شروط العمولة ودورة الفواتير والتأخر في السداد والإيقاف للماركات على OTD.') },
-  ]);
+  await M.Page.insertMany(PAGES);
 
   console.log(`Seeded: ${govs.length} governorates, ${Object.keys(cats).length} categories, ${sellers.length} brands, ${products.length} products, admin ${admin.email}, customer ${customer.email}.`);
   await mongoose.disconnect();

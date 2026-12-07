@@ -9,6 +9,7 @@ import { OrderStatus, PayStatus, Progress } from '@/components/shop/Status';
 import { Button, ErrorText, Field, Input, Loading, Modal, ReasonDialog, useAction, useLoad } from '@/components/ui';
 import { api, post } from '@/lib/api';
 import { date, money, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 const NEXT: Record<string, string> = { PENDING: 'CONFIRMED', CONFIRMED: 'PROCESSING', PROCESSING: 'SHIPPED', SHIPPED: 'DELIVERED' };
 
@@ -17,9 +18,10 @@ export default function SellerOrder() {
   const t = useTranslations('seller');
   const to = useTranslations('orders');
   const locale = useLocale();
-  const { data: s, loading, reload } = useLoad<any>(() => api(`/seller/orders/${id}`), [id]);
+  const { data: s, loading, reload, error: loadError } = useLoad<any>(() => api(`/seller/orders/${id}`), [id]);
   const [dialog, setDialog] = useState<'' | 'cancel' | 'failed' | 'reject' | 'ship'>('');
   const act = useAction();
+  if (loadError && !s) return <ErrorText error={loadError} />;
   if (loading && !s) return <Loading />;
   if (!s) return null;
 
@@ -37,13 +39,12 @@ export default function SellerOrder() {
       </div>
       <div className="no-print mb-10"><Progress status={s.status} /></div>
 
-      {s.paymentStatus === 'PROOF_SUBMITTED' && proof && (
+      {s.status === 'AWAITING_PAYMENT' && s.paymentStatus === 'PROOF_SUBMITTED' && proof && (
         <div className="no-print mb-10 border border-ink p-6">
           <p className="font-display text-2xl">{t('confirmPayment')}</p>
           <p className="mt-2 text-sm text-muted">{t('checkInstapay', { amount: money(s.total, locale), ref: proof.referenceNo })}</p>
           <a href={proof.file} target="_blank" rel="noreferrer" className="mt-4 block w-fit">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={proof.file} alt="proof" className="max-h-80 border border-line" />
+            <Img src={proof.file} width={800} alt="proof" className="max-h-80 border border-line" />
           </a>
           <div className="mt-6 flex gap-3">
             <Button loading={act.busy} onClick={() => act.run(async () => { await post(`/seller/orders/${id}/payment/confirm`); reload(); })}>{t('confirmPayment')}</Button>
@@ -66,8 +67,7 @@ export default function SellerOrder() {
           <div className="divide-y divide-line border-y border-line">
             {s.items.map((i: any) => (
               <div key={i._id} className="flex gap-4 py-4 text-sm">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={i.image} alt="" className="h-20 w-14 object-cover" />
+                <Img src={i.image} width={400} className="h-20 w-14 object-cover" />
                 <div className="flex-1">
                   <p>{tx(i.title, locale)}</p>
                   <p className="text-muted">{tx(i.colorName, locale)} · {i.size} · SKU {i.sku}</p>

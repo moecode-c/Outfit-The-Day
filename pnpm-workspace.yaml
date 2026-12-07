@@ -2,9 +2,6 @@ packages:
   - "apps/*"
   - "packages/*"
 onlyBuiltDependencies:
-  - "@prisma/client"
-  - "@prisma/engines"
-  - prisma
   - "@nestjs/core"
   - sharp
   - unrs-resolver
@@ -12,3 +9,5 @@ onlyBuiltDependencies:
 overrides:
   # next pins an older postcss with high-severity advisories (GHSA-r28c-9q8g-f849, GHSA-6g55-p6wh-862q).
   postcss: ^8.5.23
+  # argon2 → cross-env → cross-spawn: GHSA-ghv9-86vm-4v8m.
+  cross-spawn: ^7.1.0

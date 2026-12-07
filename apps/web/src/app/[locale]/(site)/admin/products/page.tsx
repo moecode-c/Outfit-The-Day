@@ -7,6 +7,7 @@ import { ProductStatus } from '@/components/shop/Status';
 import { Button, Input, Loading, Pager, ReasonDialog, useAction, useLoad } from '@/components/ui';
 import { api, post } from '@/lib/api';
 import { firstImage, money, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 export default function AdminProducts() {
   const t = useTranslations('admin');
@@ -30,8 +31,7 @@ export default function AdminProducts() {
           <Table head={['', ts('title'), t('sellers'), ts('category'), ts('basePrice'), tc('status'), '']} empty={!data?.items.length}>
             {data?.items.map((p: any) => (
               <tr key={p._id}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <td className="w-14"><img src={firstImage(p)} alt="" className="h-14 w-10 object-cover" /></td>
+                <td className="w-14"><Img src={firstImage(p)} width={400} className="h-14 w-10 max-w-none object-cover" /></td>
                 <td><a href={`/${locale}/p/${p.slug}`} target="_blank" rel="noreferrer" className="hover:underline">{tx(p.title, locale)} ↗</a><p className="text-xs text-muted">{p.colors.length} colours · {p.variants.length} variants · {p.colors.reduce((n: number, c: any) => n + c.images.length, 0)} photos</p></td>
                 <td>{tx(p.seller?.storeName, locale)}</td>
                 <td className="text-muted">{tx(p.category?.name, locale)}</td>

@@ -21,3 +21,10 @@ backups/
 # CI outputs
 .lighthouseci/
 apps/api/uploads-prod-smoke/
+
+# Design and marketing files: large, and not part of the app
+client-screenshots/
+marketing/
+
+# Private agreement between the owner and the developer
+agreement/

@@ -41,9 +41,21 @@ export class DiskStorage implements Storage {
   }
 }
 
-export type R2Config = { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string; endpoint?: string };
+export type R2Config = {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  endpoint?: string;
+  /** Optional second bucket for public images only, served straight from a CDN domain. */
+  publicBucket?: string;
+};
 
-/** Cloudflare R2 (S3-compatible). One private bucket; objects under `public/` and `private/` prefixes. */
+/**
+ * Cloudflare R2 (S3-compatible). Objects live under `public/` and `private/` prefixes of `bucket`,
+ * which must never be made public. When `publicBucket` is set, public images go to the root of that
+ * bucket instead, so it can be given a public custom domain without exposing private files.
+ */
 export class R2Storage implements Storage {
   readonly name = 'r2' as const;
   constructor(
@@ -55,15 +67,16 @@ export class R2Storage implements Storage {
     }),
   ) {}
 
-  private objectKey(visibility: Visibility, key: string) {
-    return `${visibility}/${path.basename(key)}`;
+  private location(visibility: Visibility, key: string) {
+    const name = path.basename(key);
+    if (visibility === 'public' && this.cfg.publicBucket) return { Bucket: this.cfg.publicBucket, Key: name };
+    return { Bucket: this.cfg.bucket, Key: `${visibility}/${name}` };
   }
 
   async put(visibility: Visibility, key: string, body: Buffer, mime: string) {
     await this.client.send(
       new PutObjectCommand({
-        Bucket: this.cfg.bucket,
-        Key: this.objectKey(visibility, key),
+        ...this.location(visibility, key),
         Body: body,
         ContentType: mime,
         CacheControl: visibility === 'public' ? 'public, max-age=31536000, immutable' : 'private, no-store',
@@ -73,7 +86,7 @@ export class R2Storage implements Storage {
 
   async get(visibility: Visibility, key: string) {
     try {
-      const r: any = await this.client.send(new GetObjectCommand({ Bucket: this.cfg.bucket, Key: this.objectKey(visibility, key) }));
+      const r: any = await this.client.send(new GetObjectCommand(this.location(visibility, key)));
       if (!r.Body) return null;
       return { body: r.Body as Readable, mime: r.ContentType, size: r.ContentLength };
     } catch (e: any) {
@@ -94,5 +107,6 @@ export function createStorage(env: NodeJS.ProcessEnv = process.env): Storage {
     secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
     bucket: env.R2_BUCKET,
     endpoint: env.R2_ENDPOINT,
+    publicBucket: env.R2_PUBLIC_BUCKET || undefined,
   });
 }

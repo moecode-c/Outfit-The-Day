@@ -1,4 +1,4 @@
-import { assertEnv, checkEnv } from './env';
+import { assertEnv, assertSeedTarget, checkEnv } from './env';
 
 const strong = (c: string) => c.repeat(64);
 const prod = {
@@ -6,8 +6,10 @@ const prod = {
   MONGODB_URI: 'mongodb+srv://u:p@cluster0.example.mongodb.net/otd',
   JWT_ACCESS_SECRET: strong('a'),
   JWT_REFRESH_SECRET: strong('b'),
+  PROXY_SECRET: strong('c'),
   WEB_ORIGIN: 'https://otd.example',
   R2_BUCKET: 'otd',
+  R2_PUBLIC_BUCKET: 'otd-media',
   SMTP_HOST: 'smtp.resend.com',
 };
 
@@ -28,6 +30,15 @@ describe('checkEnv', () => {
     expect(checkEnv({ ...prod, R2_BUCKET: undefined, ALLOW_DISK_UPLOADS: 'true' }).errors).toEqual([]);
   });
 
+  it('requires the secret shared with the web app in production', () => {
+    for (const PROXY_SECRET of [undefined, 'short', 'change-me-'.repeat(5)]) expect(checkEnv({ ...prod, PROXY_SECRET }).errors).toEqual([expect.stringMatching(/PROXY_SECRET/)]);
+    expect(checkEnv({ ...prod, NODE_ENV: 'development', PROXY_SECRET: undefined }).errors).toEqual([]);
+  });
+
+  it('warns when images are not served from a public bucket', () => {
+    expect(checkEnv({ ...prod, R2_PUBLIC_BUCKET: undefined })).toEqual({ errors: [], warnings: [expect.stringMatching(/R2_PUBLIC_BUCKET/)] });
+  });
+
   it('only warns in development', () => {
     const r = checkEnv({ NODE_ENV: 'development', JWT_ACCESS_SECRET: 'change-me', JWT_REFRESH_SECRET: 'change-me-too' });
     expect(r.errors).toEqual([]);
@@ -43,5 +54,20 @@ describe('checkEnv', () => {
   it('assertEnv throws with every problem listed', () => {
     const warn = jest.fn();
     expect(() => assertEnv({ ...prod, JWT_ACCESS_SECRET: '', WEB_ORIGIN: '' }, { warn })).toThrow(/JWT_ACCESS_SECRET is not set[\s\S]*WEB_ORIGIN/);
+  });
+});
+
+describe('assertSeedTarget', () => {
+  const remote = 'mongodb+srv://u:p@cluster0.example.mongodb.net/otd?retryWrites=true';
+  it('allows databases on this computer', () => {
+    for (const uri of ['mongodb://localhost:27017/otd', 'mongodb://127.0.0.1/otd_test', 'mongodb://u:p@localhost:27017,localhost:27018/otd?replicaSet=rs']) expect(() => assertSeedTarget(uri, {})).not.toThrow();
+  });
+  it('refuses remote databases and production', () => {
+    for (const uri of [remote, 'mongodb://localhost.evil.example/otd', 'mongodb://localhost:27017,db.example:27017/otd', 'nonsense']) expect(() => assertSeedTarget(uri, {})).toThrow(/Refusing to wipe/);
+    expect(() => assertSeedTarget('mongodb://localhost/otd', { NODE_ENV: 'production' })).toThrow(/never runs/);
+  });
+  it('needs the exact name of a remote database to go ahead', () => {
+    expect(() => assertSeedTarget(remote, { SEED_REMOTE_DB: 'yes' })).toThrow();
+    expect(() => assertSeedTarget(remote, { SEED_REMOTE_DB: 'otd' })).not.toThrow();
   });
 });

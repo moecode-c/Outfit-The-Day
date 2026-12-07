@@ -6,6 +6,7 @@ import { Empty, Loading, useLoad } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { api } from '@/lib/api';
 import { date, money, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 export default function ReturnsPage() {
   const t = useTranslations('account');
@@ -32,8 +33,7 @@ export default function ReturnsPage() {
                 <div className="mt-4 flex flex-wrap gap-3">
                   {items.map((i: any, k: number) => (
                     <div key={k} className="flex items-center gap-3 text-sm">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {i.image && <img src={i.image} alt="" className="h-14 w-10 object-cover" />}
+                      {i.image && <Img src={i.image} width={400} className="h-14 w-10 object-cover" />}
                       <span>{tx(i.title, locale)} ×{i.qty}</span>
                     </div>
                   ))}

@@ -1,10 +1,13 @@
-import { getTranslations } from 'next-intl/server';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { SiteHeader } from '@/components/shop/SiteHeader';
 import { VerifyBanner } from '@/components/shop/VerifyBanner';
 import { Link } from '@/i18n/routing';
 import { sapi } from '@/lib/server';
 
-export default async function SiteLayout({ children }: { children: React.ReactNode }) {
+export default async function SiteLayout({ children, params }: { children: React.ReactNode; params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  // Before any translation: without it every page is rendered again for every visitor instead of being cached.
+  setRequestLocale(locale);
   const [config, categories, t] = await Promise.all([
     sapi<any>('/content/config', { revalidate: 60 }),
     sapi<any[]>('/categories', { revalidate: 300 }),
@@ -29,7 +32,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <FooterCol title={t('footer.company')} links={[['/pages/about', t('footer.about')], ['/sell', t('nav.sell')], ['/pages/terms', t('footer.terms')], ['/pages/privacy', t('footer.privacy')], ['/pages/seller-agreement', t('footer.sellerAgreement')]]} />
         </div>
         <div className="border-t border-line px-4 py-6 md:px-10">
-          <p className="label text-muted">{t('footer.rights')}</p>
+          <p className="label text-muted">{t('footer.rights', { year: new Date().toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', { year: 'numeric' }) })}</p>
         </div>
       </footer>
     </>

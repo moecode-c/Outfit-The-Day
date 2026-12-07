@@ -20,8 +20,9 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Public, Roles } from '../common/auth';
+import { isDuplicateKey } from '../common/errors';
 import { allocateCoupon, productDerived, variantPricing } from '../common/pricing';
-import { addDays, addHours, egp, escapeRegex, paginate, randomCode, Zod, zId } from '../common/util';
+import { addDays, addHours, cairoDay, cairoDayStart, egp, escapeRegex, paginate, randomCode, Zod, zId } from '../common/util';
 import { sendDownload } from '../common/exports';
 import { SettingsService } from '../db/settings.service';
 import { orderInvoicePdf } from './documents';
@@ -58,6 +59,8 @@ const STATUS_TEXT: Record<string, { en: string; ar: string }> = {
 @Injectable()
 export class OrdersService {
   private readonly log = new Logger('Orders');
+  /** Customers with a checkout in progress, so a double click cannot place two orders or use a coupon twice. */
+  private readonly checkingOut = new Set<string>();
 
   constructor(
     @InjectModel('Product') readonly products: Model<any>,
@@ -80,6 +83,7 @@ export class OrdersService {
 
   /* ═════════ Cart pricing (single source of truth for bag + checkout) ═════════ */
   async price(input: z.infer<typeof PriceDto>, user?: AuthUser) {
+    const defaultFee = await this.settings.get('defaultShippingFee');
     const ids = [...new Set(input.items.map((i) => i.product))];
     const products = await this.products.find({ _id: { $in: ids } }).lean<any[]>();
     const sellerIds = [...new Set(products.map((p) => String(p.seller)))];
@@ -118,6 +122,7 @@ export class OrdersService {
         stock: v?.stock ?? 0,
         lineTotal: issue === 'UNAVAILABLE' || issue === 'OUT_OF_STOCK' ? 0 : pr.price * qty,
         issue,
+        couponShare: 0,
       };
     });
     const valid = lines.filter((l) => l.lineTotal > 0);
@@ -132,6 +137,7 @@ export class OrdersService {
       else {
         coupon = r.coupon;
         couponResult = r.result!;
+        for (const l of lines) l.couponShare = couponResult.shares[l.key] ?? 0;
       }
     }
 
@@ -139,8 +145,8 @@ export class OrdersService {
       .map((s) => {
         const items = lines.filter((l) => l.seller === String(s._id));
         const itemsTotal = items.reduce((t, l) => t + l.lineTotal, 0);
-        const couponShare = items.reduce((t, l) => t + (couponResult.shares[l.key] ?? 0), 0);
-        const shipping = this.shippingFee(s, gov, itemsTotal);
+        const couponShare = items.reduce((t, l) => t + l.couponShare, 0);
+        const shipping = this.shippingFee(s, gov, itemsTotal, defaultFee);
         return {
           seller: { _id: s._id, storeName: s.storeName, slug: s.slug, instapayHandle: s.instapayHandle },
           items,
@@ -163,10 +169,11 @@ export class OrdersService {
     return { groups, totals, coupon: coupon ? { code: coupon.code, discount: couponResult.total } : null, couponError, issues, shippingKnown: !!gov };
   }
 
-  shippingFee(seller: any, gov: any, itemsTotal: number) {
+  /** Brand's price for the governorate → brand's flat fee → the governorate's fee → platform default (address not known yet). */
+  shippingFee(seller: any, gov: any, itemsTotal: number, defaultFee: number) {
     const ship = seller.shipping ?? {};
     const rule = gov && (ship.perGovernorate ?? []).find((r: any) => String(r.governorate) === String(gov._id));
-    let fee = rule?.fee ?? ship.flatFee ?? gov?.shippingFee ?? 6000;
+    let fee = rule?.fee ?? ship.flatFee ?? gov?.shippingFee ?? defaultFee;
     if (ship.freeAbove && itemsTotal >= ship.freeAbove) fee = 0;
     return { fee, etaDays: rule?.etaDays ?? gov?.etaDays ?? 3 };
   }
@@ -179,11 +186,10 @@ export class OrdersService {
     if (c.startsAt && now < c.startsAt) return fail('This coupon is not active yet');
     if (c.endsAt && now > c.endsAt) return fail('This coupon has expired');
     if (c.usageLimit && c.usedCount >= c.usageLimit) return fail('This coupon has reached its usage limit');
+    // Guests: the per-customer rules are checked at checkout, once we know who they are.
     if (user) {
       if (c.perCustomerLimit && (await this.redemptions.countDocuments({ coupon: c._id, user: user.id })) >= c.perCustomerLimit) return fail('You have already used this coupon');
       if (c.newCustomersOnly && (await this.orders.exists({ customer: user.id }))) return fail('This coupon is for first orders only');
-    } else if (c.newCustomersOnly || c.perCustomerLimit) {
-      // checked again at checkout once logged in
     }
     const subtotal = lines.reduce((t, l) => t + l.lineTotal, 0);
     if (c.minOrder && subtotal < c.minOrder) return fail(`Minimum order for this coupon is ${egp(c.minOrder)}`);
@@ -194,8 +200,18 @@ export class OrdersService {
 
   /* ═════════ Checkout ═════════ */
   async checkout(user: AuthUser, dto: z.infer<typeof CheckoutDto>) {
+    if (this.checkingOut.has(user.id)) throw new ConflictException({ message: 'Your order is already being placed. Check “Orders” in a moment.' });
+    this.checkingOut.add(user.id);
+    try {
+      return await this.placeOrder(user, dto);
+    } finally {
+      this.checkingOut.delete(user.id);
+    }
+  }
+
+  private async placeOrder(user: AuthUser, dto: z.infer<typeof CheckoutDto>) {
     const u = await this.users.findById(user.id).lean<any>();
-    if (u.blockedAt) throw new ForbiddenException('Account blocked');
+    if (!u || u.blockedAt) throw new ForbiddenException('Account blocked');
     const address = u.addresses.find((a: any) => String(a._id) === dto.addressId);
     if (!address) throw new BadRequestException('Choose a delivery address');
     const gov = await this.govs.findById(address.governorate).lean<any>();
@@ -216,14 +232,16 @@ export class OrdersService {
 
     // 1) Reserve stock atomically, rolling back on any failure.
     const reserved: { product: string; variant: string; qty: number }[] = [];
+    let couponDoc: any = null;
     const rollback = async () => {
-      for (const r of reserved) await this.products.updateOne({ _id: r.product, 'variants._id': r.variant }, { $inc: { 'variants.$.stock': r.qty } });
+      for (const r of reserved) await this.addStock(r.product, r.variant, r.qty);
+      if (couponDoc) await this.coupons.updateOne({ _id: couponDoc._id }, { $inc: { usedCount: -1 } });
     };
     for (const g of priced.groups) {
       for (const l of g.items) {
         const r = await this.products.updateOne(
           { _id: l.product, status: 'LIVE', variants: { $elemMatch: { _id: new Types.ObjectId(l.variant), stock: { $gte: l.qty } } } },
-          { $inc: { 'variants.$.stock': -l.qty } },
+          { $inc: { 'variants.$.stock': -l.qty, __v: 1 } },
         );
         if (!r.modifiedCount) {
           await rollback();
@@ -234,12 +252,11 @@ export class OrdersService {
     }
 
     // 2) Consume coupon atomically.
-    let couponDoc: any = null;
     if (priced.coupon) {
       couponDoc = await this.coupons.findOneAndUpdate(
         { code: priced.coupon.code, $or: [{ usageLimit: null }, { usageLimit: { $exists: false } }, { $expr: { $lt: ['$usedCount', '$usageLimit'] } }] },
         { $inc: { usedCount: 1 } },
-        { new: true },
+        { returnDocument: 'after' },
       );
       if (!couponDoc) {
         await rollback();
@@ -249,84 +266,84 @@ export class OrdersService {
 
     // 3) Create order + sub-orders with locked prices, coupon shares and commission rates.
     const now = new Date();
-    const number = `OTD${now.toISOString().slice(2, 10).replace(/-/g, '')}${randomCode(5)}`;
+    const instapay = dto.paymentMethod === 'INSTAPAY';
+    const number = `OTD${cairoDay(now).slice(2).replace(/-/g, '')}${randomCode(5)}`;
     const addressSnap = { ...address, governorateName: gov.name };
-    const order = await this.orders.create({
-      number,
-      customer: user.id,
-      address: addressSnap,
-      coupon: couponDoc ? { id: couponDoc._id, code: couponDoc.code } : undefined,
-      totals: { items: priced.totals.items, coupon: priced.totals.coupon, shipping: priced.totals.shipping, total: priced.totals.total },
-      locale: u.locale,
-    });
-    const couponShares: Record<string, number> = {};
-    if (couponDoc) {
-      const r = await this.checkCoupon(couponDoc.code, priced.groups.flatMap((g) => g.items), undefined);
-      Object.assign(couponShares, r.result?.shares ?? {});
-    }
-    const subIds: any[] = [];
-    let i = 0;
-    for (const g of priced.groups) {
-      i++;
-      const seller = await this.sellers.findById(g.seller._id).lean<any>();
-      const items: any[] = [];
-      for (const l of g.items) {
-        const cat = await this.categories.findById(l.category).select('returnable').lean<any>();
-        items.push({
-          product: l.product,
-          variant: l.variant,
-          title: l.title,
-          colorName: l.colorName,
-          size: l.size,
-          sku: l.sku,
-          image: l.image,
-          originalPrice: l.original,
-          unitPrice: l.price,
-          qty: l.qty,
-          lineTotal: l.lineTotal,
-          couponShare: couponShares[l.key] ?? 0,
-          commissionRate: await this.finance.commissionRate(seller, l.category),
-          category: l.category,
-          returnable: cat?.returnable !== false,
+    const orderId = new Types.ObjectId();
+    const placed: { sub: any; seller: any }[] = [];
+    try {
+      for (const [i, g] of priced.groups.entries()) {
+        const seller = await this.sellers.findById(g.seller._id).lean<any>();
+        const items: any[] = [];
+        for (const l of g.items) {
+          const cat = await this.categories.findById(l.category).select('returnable').lean<any>();
+          items.push({
+            product: l.product,
+            variant: l.variant,
+            title: l.title,
+            colorName: l.colorName,
+            size: l.size,
+            sku: l.sku,
+            image: l.image,
+            originalPrice: l.original,
+            unitPrice: l.price,
+            qty: l.qty,
+            lineTotal: l.lineTotal,
+            couponShare: l.couponShare,
+            commissionRate: await this.finance.commissionRate(seller, l.category),
+            category: l.category,
+            returnable: cat?.returnable !== false,
+          });
+        }
+        const sub = await this.subs.create({
+          order: orderId,
+          number: `${number}-${i + 1}`,
+          customer: user.id,
+          seller: g.seller._id,
+          items,
+          itemsTotal: g.itemsTotal,
+          couponShare: g.couponShare,
+          shippingFee: g.shippingFee,
+          total: g.total,
+          paymentMethod: dto.paymentMethod,
+          paymentStatus: instapay ? 'AWAITING_PROOF' : 'COD_PENDING',
+          instapayHandle: instapay ? seller.instapayHandle : undefined,
+          proofDeadline: instapay ? addHours(now, s.instapayProofHours) : undefined,
+          status: instapay ? 'AWAITING_PAYMENT' : 'PENDING',
+          events: [{ status: instapay ? 'AWAITING_PAYMENT' : 'PENDING', by: user.id }],
+          address: addressSnap,
         });
+        placed.push({ sub, seller });
       }
-      const instapay = dto.paymentMethod === 'INSTAPAY';
-      const sub = await this.subs.create({
-        order: order._id,
-        number: `${number}-${i}`,
+      await this.orders.create({
+        _id: orderId,
+        number,
         customer: user.id,
-        seller: g.seller._id,
-        items,
-        itemsTotal: g.itemsTotal,
-        couponShare: g.couponShare,
-        shippingFee: g.shippingFee,
-        total: g.total,
-        paymentMethod: dto.paymentMethod,
-        paymentStatus: instapay ? 'AWAITING_PROOF' : 'COD_PENDING',
-        instapayHandle: instapay ? seller.instapayHandle : undefined,
-        proofDeadline: instapay ? addHours(now, s.instapayProofHours) : undefined,
-        status: instapay ? 'AWAITING_PAYMENT' : 'PENDING',
-        events: [{ status: instapay ? 'AWAITING_PAYMENT' : 'PENDING', by: user.id }],
         address: addressSnap,
+        coupon: couponDoc ? { id: couponDoc._id, code: couponDoc.code } : undefined,
+        totals: { items: priced.totals.items, coupon: priced.totals.coupon, shipping: priced.totals.shipping, total: priced.totals.total },
+        subOrders: placed.map((p) => p.sub._id),
+        locale: u.locale,
       });
-      subIds.push(sub._id);
+      if (couponDoc) await this.redemptions.create({ coupon: couponDoc._id, user: user.id, order: orderId, amount: priced.totals.coupon });
+    } catch (e) {
+      // Nothing half-placed: no order, stock and coupon given back.
+      await this.subs.deleteMany({ order: orderId });
+      await this.orders.deleteOne({ _id: orderId });
+      await rollback();
+      throw e;
+    }
+
+    // 4) The order exists: from here on nothing may turn it into an error for the customer.
+    await this.users.updateOne({ _id: user.id }, { $inc: { ordersCount: 1 }, cart: [] });
+    for (const id of new Set(reserved.map((r) => r.product))) await this.syncStock(id);
+    for (const { sub, seller } of placed) {
       await this.notify.notify(seller.user, 'NEW_ORDER', { en: `New order ${sub.number}`, ar: `طلب جديد ${sub.number}` }, `/seller/orders/${sub._id}`, {
         body: {
-          en: `${items.length} item(s), ${egp(g.total)} · ${instapay ? 'InstaPay — wait for the customer’s transfer proof.' : 'Cash on delivery — please confirm the order.'}`,
-          ar: `${items.length} منتج، ${egp(g.total)} · ${instapay ? 'إنستاباي — انتظر صورة التحويل من العميل.' : 'الدفع عند الاستلام — يرجى تأكيد الطلب.'}`,
+          en: `${sub.items.length} item(s), ${egp(sub.total)} · ${instapay ? 'InstaPay — wait for the customer’s transfer proof.' : 'Cash on delivery — please confirm the order.'}`,
+          ar: `${sub.items.length} منتج، ${egp(sub.total)} · ${instapay ? 'إنستاباي — انتظر صورة التحويل من العميل.' : 'الدفع عند الاستلام — يرجى تأكيد الطلب.'}`,
         },
       });
-    }
-    order.subOrders = subIds;
-    await order.save();
-    if (couponDoc) await this.redemptions.create({ coupon: couponDoc._id, user: user.id, order: order._id, amount: priced.totals.coupon });
-    await this.users.updateOne({ _id: user.id }, { $inc: { ordersCount: 1 }, cart: [] });
-    for (const r of reserved) {
-      const p = await this.products.findById(r.product);
-      if (p) {
-        Object.assign(p, productDerived(p));
-        await p.save();
-      }
     }
     await this.notify.notify(user.id, 'ORDER_PLACED', { en: `Order ${number} placed`, ar: `تم استلام طلبك ${number}` }, `/account/orders/${number}`, {
       body: {
@@ -334,22 +351,32 @@ export class OrdersService {
         ar: `شكرًا لك! الإجمالي ${egp(priced.totals.total)}.${dto.paymentMethod === 'INSTAPAY' ? ` يرجى إرسال التحويل عبر إنستاباي ورفع الصورة خلال ${s.instapayProofHours} ساعة.` : ''}`,
       },
     });
-    return { number, orderId: order._id };
+    return { number, orderId };
   }
 
   /* ═════════ Shared helpers ═════════ */
+  private addStock(product: any, variant: any, qty: number) {
+    return this.products.updateOne({ _id: product, 'variants._id': variant }, { $inc: { 'variants.$.stock': qty, __v: 1 } });
+  }
+
+  /** Recomputes total stock and the sizes in stock inside the database, so simultaneous orders cannot overwrite each other. */
+  private syncStock(product: any) {
+    const inStock = { $filter: { input: '$variants', as: 'v', cond: { $gt: ['$$v.stock', 0] } } };
+    return this.products.updateOne(
+      { _id: product },
+      [{ $set: { totalStock: { $sum: '$variants.stock' }, sizes: { $setUnion: [{ $map: { input: inStock, as: 'v', in: '$$v.size' } }, []] } } }],
+      { updatePipeline: true },
+    );
+  }
+
   async releaseStock(sub: any, onlyItems?: { item: any; qty: number }[]) {
     const list = onlyItems
       ? onlyItems.map((r) => ({ it: sub.items.find((i: any) => String(i._id) === String(r.item)), qty: r.qty }))
       : sub.items.map((it: any) => ({ it, qty: it.qty }));
     for (const { it, qty } of list) {
       if (!it) continue;
-      await this.products.updateOne({ _id: it.product, 'variants._id': it.variant }, { $inc: { 'variants.$.stock': qty } });
-      const p = await this.products.findById(it.product);
-      if (p) {
-        Object.assign(p, productDerived(p));
-        await p.save();
-      }
+      await this.addStock(it.product, it.variant, qty);
+      await this.syncStock(it.product);
     }
   }
 
@@ -388,25 +415,28 @@ export class OrdersService {
     if (dto.status === 'DELIVERED') {
       sub.deliveredAt = new Date();
       if (sub.paymentMethod === 'COD') sub.paymentStatus = 'COLLECTED';
+      sub.commissionAmount = this.finance.commissionOf(sub);
+    }
+    await sub.save(); // first: a repeated click fails here, before any money is booked
+    if (dto.status === 'DELIVERED') {
       await this.finance.onDelivered(sub);
       for (const it of sub.items) await this.products.updateOne({ _id: it.product }, { $inc: { soldCount: it.qty } });
     }
-    await sub.save();
     const st = STATUS_TEXT[dto.status];
-    const tracking = dto.status === 'SHIPPED' ? ` — ${sub.courier}${sub.trackingNo ? ` #${sub.trackingNo}` : ''}` : '';
+    const shippedWith = `${sub.courier}${sub.trackingNo ? ` #${sub.trackingNo}` : ''}`;
+    // Statuses listed here also send an email; the others only show in the site's notifications.
+    const emails: Record<string, { en: string; ar: string }> = {
+      CONFIRMED: { en: 'Your order is confirmed and will be prepared for shipping.', ar: 'تم تأكيد طلبك وسيتم تجهيزه للشحن.' },
+      SHIPPED: { en: `Shipped with ${shippedWith}.`, ar: `تم الشحن مع ${shippedWith}.` },
+      DELIVERED: { en: 'We hope you love it. You can now leave a review.', ar: 'نتمنى أن تنال إعجابك. يمكنك الآن كتابة تقييم.' },
+    };
+    const body = emails[dto.status];
     await this.notify.notify(
       sub.customer,
       `ORDER_${dto.status}`,
       { en: `Your order ${sub.number} is ${st.en}`, ar: `طلبك ${sub.number} ${st.ar}` },
       `/account/orders/${sub.number.split('-')[0]}`,
-      ['SHIPPED', 'DELIVERED'].includes(dto.status)
-        ? {
-            body: {
-              en: dto.status === 'SHIPPED' ? `Shipped with ${tracking.slice(3)}.` : 'We hope you love it. You can now leave a review.',
-              ar: dto.status === 'SHIPPED' ? `تم الشحن مع ${tracking.slice(3)}.` : 'نتمنى أن تنال إعجابك. يمكنك الآن كتابة تقييم.',
-            },
-          }
-        : undefined,
+      body && { body },
     );
     return sub;
   }
@@ -441,13 +471,10 @@ export class OrdersService {
   /** Keeps sale badges / prices correct when discounts start or end. */
   @Cron(CronExpression.EVERY_30_MINUTES)
   async refreshDiscounts() {
-    const ps = await this.products.find({ 'discount.type': { $ne: null } });
+    const ps = await this.products.find({ 'discount.type': { $ne: null } }).lean<any[]>();
     for (const p of ps) {
-      const d = productDerived(p);
-      if (d.effectivePrice !== p.effectivePrice || d.onSale !== p.onSale) {
-        Object.assign(p, d);
-        await p.save();
-      }
+      const { effectivePrice, onSale } = productDerived(p);
+      if (effectivePrice !== p.effectivePrice || onSale !== p.onSale) await this.products.updateOne({ _id: p._id }, { effectivePrice, onSale });
     }
   }
 }
@@ -509,14 +536,17 @@ export class CustomerOrdersController {
     if (!sub) throw new NotFoundException();
     if (sub.status !== 'AWAITING_PAYMENT' || !['AWAITING_PROOF', 'REJECTED'].includes(sub.paymentStatus)) throw new BadRequestException('No payment proof needed');
     await this.o.files.assertOwned(b.file, u.id);
+    const ref = b.referenceNo.trim().toUpperCase();
     try {
-      await this.o.refs.create({ ref: b.referenceNo.trim().toUpperCase(), kind: 'CUSTOMER_PAYMENT', owner: sub._id });
-    } catch {
-      throw new BadRequestException('This transfer reference was already used on another order');
+      await this.o.refs.create({ ref, kind: 'CUSTOMER_PAYMENT', owner: sub._id });
+    } catch (e) {
+      if (!isDuplicateKey(e)) throw e;
+      // The same transfer may be sent again for this order, after a proof was rejected (e.g. a blurry screenshot).
+      if (!(await this.o.refs.exists({ ref, owner: sub._id }))) throw new BadRequestException('This transfer reference was already used on another order');
     }
     const seller = await this.o.sellers.findById(sub.seller).lean<any>();
     await this.o.files.share(b.file, [seller.user]);
-    sub.proofs.push({ file: b.file, referenceNo: b.referenceNo.trim().toUpperCase() });
+    sub.proofs.push({ file: b.file, referenceNo: ref });
     sub.paymentStatus = 'PROOF_SUBMITTED';
     sub.proofDeadline = undefined;
     sub.events.push({ status: 'PROOF_SUBMITTED', by: u.id, note: b.referenceNo });
@@ -549,7 +579,11 @@ export class CustomerOrdersController {
     const s = await this.o.settings.all();
     if (addDays(sub.deliveredAt, s.returnWindowDays) < new Date()) throw new BadRequestException(`The ${s.returnWindowDays}-day return window has passed`);
     if (await this.o.returns.exists({ subOrder: sub._id, status: { $in: ['REQUESTED', 'APPROVED', 'RECEIVED'] } })) throw new BadRequestException('A return is already open for this order');
-    for (const r of b.items) {
+    // The same item may be listed twice; what counts is the total.
+    const qty = new Map<string, number>();
+    for (const r of b.items) qty.set(r.item, (qty.get(r.item) ?? 0) + r.qty);
+    const items = [...qty].map(([item, n]) => ({ item, qty: n }));
+    for (const r of items) {
       const it = sub.items.id(r.item);
       if (!it) throw new BadRequestException('Unknown item');
       if (!it.returnable) throw new BadRequestException(`${it.title.en} is not returnable`);
@@ -558,18 +592,21 @@ export class CustomerOrdersController {
     for (const p of b.photos) await this.o.files.assertOwned(p, u.id);
     const seller = await this.o.sellers.findById(sub.seller).lean<any>();
     for (const p of b.photos) await this.o.files.share(p, [seller.user]);
+    const before = await this.o.returns.countDocuments({ subOrder: sub._id });
+    // Claim the order first, so a double click opens one return.
+    sub.status = 'RETURN_REQUESTED';
+    sub.events.push({ status: 'RETURN_REQUESTED', by: u.id });
+    await sub.save();
     const ret = await this.o.returns.create({
       ...b,
-      number: `R-${sub.number}`,
+      items,
+      number: `R-${sub.number}${before ? `-${before + 1}` : ''}`,
       customer: u.id,
       seller: sub.seller,
       returnShippingPaidBy: ['FAULTY', 'WRONG_ITEM'].includes(b.reason) ? 'SELLER' : 'CUSTOMER',
       sellerDeadline: addDays(new Date(), s.sellerReturnResponseDays),
       events: [{ status: 'REQUESTED', by: u.id, note: b.details }],
     });
-    sub.status = 'RETURN_REQUESTED';
-    sub.events.push({ status: 'RETURN_REQUESTED', by: u.id });
-    await sub.save();
     await this.o.notify.notify(seller.user, 'RETURN_REQUESTED', { en: `Return requested on ${sub.number}`, ar: `طلب إرجاع على ${sub.number}` }, `/seller/returns`, {
       body: { en: `Please respond within ${s.sellerReturnResponseDays} days.`, ar: `يرجى الرد خلال ${s.sellerReturnResponseDays} أيام.` },
     });
@@ -580,6 +617,9 @@ export class CustomerOrdersController {
   async dispute(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new Zod(Reason)) b: { reason: string }) {
     const r = await this.o.returns.findOne({ _id: id, customer: u.id });
     if (!r) throw new NotFoundException();
+    // Like the order page: once the seller has decided (rejected or refunded), and once.
+    if (!['REJECTED', 'REFUNDED'].includes(r.status)) throw new BadRequestException('You can dispute a return after the brand has answered it');
+    if (r.disputed) throw new BadRequestException('This return is already disputed');
     r.disputed = true;
     r.flagged = true;
     r.events.push({ status: 'DISPUTED', by: u.id, note: b.reason });
@@ -601,8 +641,8 @@ export class CustomerOrdersController {
     if (!it) throw new NotFoundException();
     if (it.reviewed || (await this.o.reviews.exists({ product: it.product, subOrder: sub._id }))) throw new BadRequestException('Already reviewed');
     const review = await this.o.reviews.create({ product: it.product, seller: sub.seller, user: u.id, subOrder: sub._id, rating: b.rating, text: b.text });
-    it.reviewed = true;
-    await sub.save();
+    // One review per product and order, even when it was bought in two sizes.
+    await this.o.subs.updateOne({ _id: sub._id }, { $set: { 'items.$[i].reviewed': true } }, { arrayFilters: [{ 'i.product': it.product }] });
     await recomputeRatings(this.o, it.product, sub.seller);
     return review;
   }
@@ -653,7 +693,8 @@ export class SellerOrdersController {
   @Post('orders/:id/payment/:action')
   async payment(@CurrentUser() u: AuthUser, @Param('id') id: string, @Param('action') action: string, @Body() body: any) {
     const { sub } = await this.o.subForSeller(u.id, id);
-    if (sub.paymentStatus !== 'PROOF_SUBMITTED') throw new BadRequestException('No proof waiting for review');
+    // A cancelled order keeps its PROOF_SUBMITTED payment status; confirming it would bring the order back without its stock.
+    if (sub.status !== 'AWAITING_PAYMENT' || sub.paymentStatus !== 'PROOF_SUBMITTED') throw new BadRequestException('No proof waiting for review');
     const proof = sub.proofs[sub.proofs.length - 1];
     if (action === 'confirm') {
       proof.status = 'CONFIRMED';
@@ -705,16 +746,19 @@ export class SellerOrdersController {
   @Get('returns')
   async returns(@CurrentUser() u: AuthUser, @Query('status') status?: string) {
     const seller = await this.o.sellers.findOne({ user: u.id }).lean<any>();
+    if (!seller) throw new ForbiddenException();
     return this.o.returns.find({ seller: seller._id, ...(status ? { status } : {}) }).sort({ createdAt: -1 }).populate('customer', 'name phone').populate('subOrder', 'number items paymentMethod address').lean();
   }
 
   @Post('returns/:id/:action')
   async returnAction(@CurrentUser() u: AuthUser, @Param('id') id: string, @Param('action') action: string, @Body() body: any) {
     const seller = await this.o.sellers.findOne({ user: u.id }).lean<any>();
+    if (!seller) throw new ForbiddenException();
     const r = await this.o.returns.findOne({ _id: id, seller: seller._id });
     if (!r) throw new NotFoundException();
     const sub = await this.o.subs.findById(r.subOrder);
     const flow: Record<string, string> = { approve: 'REQUESTED', reject: 'REQUESTED', received: 'APPROVED', refunded: 'RECEIVED' };
+    if (!Object.hasOwn(flow, action)) throw new BadRequestException();
     if (r.status !== flow[action]) throw new BadRequestException(`Cannot ${action} a return that is ${r.status}`);
     const link = `/account/orders/${sub.number.split('-')[0]}`;
     if (action === 'approve') {
@@ -723,12 +767,10 @@ export class SellerOrdersController {
       r.rejectReason = Reason.parse(body).reason;
       r.status = 'REJECTED';
       sub.status = 'DELIVERED';
-      await sub.save();
     } else if (action === 'received') {
       r.status = 'RECEIVED';
       r.restock = body?.restock !== false;
-      if (r.restock) await this.o.releaseStock(sub, r.items);
-    } else if (action === 'refunded') {
+    } else {
       if (body?.refundProof) {
         await this.o.files.assertOwned(body.refundProof, u.id);
         await this.o.files.share(body.refundProof, [r.customer]);
@@ -745,11 +787,12 @@ export class SellerOrdersController {
       const fully = sub.items.every((i: any) => i.returnedQty >= i.qty);
       sub.status = fully ? 'RETURNED' : 'DELIVERED';
       sub.events.push({ status: fully ? 'RETURNED' : 'PARTIALLY_RETURNED', by: u.id });
-      await sub.save();
-      await this.o.finance.onRefund(sub, r.items);
-    } else throw new BadRequestException();
+    }
     r.events.push({ status: r.status, by: u.id, note: r.rejectReason });
-    await r.save();
+    await r.save(); // first: a repeated click fails here, before stock or money moves twice
+    if (sub.isModified()) await sub.save();
+    if (action === 'received' && r.restock) await this.o.releaseStock(sub, r.items);
+    if (action === 'refunded') await this.o.finance.onRefund(sub, r.items);
     const t: Record<string, { en: string; ar: string }> = {
       APPROVED: { en: 'Return approved', ar: 'تمت الموافقة على الإرجاع' },
       REJECTED: { en: 'Return rejected', ar: 'تم رفض الإرجاع' },
@@ -769,9 +812,9 @@ export class SellerOrdersController {
   async dashboard(@CurrentUser() u: AuthUser) {
     const seller = await this.o.sellers.findOne({ user: u.id }).lean<any>();
     if (!seller) throw new ForbiddenException();
-    const now = new Date();
-    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const todayKey = cairoDay();
+    const dayStart = cairoDayStart(todayKey);
+    const monthStart = cairoDayStart(todayKey.slice(0, 8) + '01');
     const since30 = addDays(dayStart, -29);
     const live = { seller: seller._id, status: { $nin: ['CANCELLED', 'AWAITING_PAYMENT'] } };
     const sum = async (from: Date) =>
@@ -782,7 +825,7 @@ export class SellerOrdersController {
       this.o.subs.countDocuments({ seller: seller._id, status: 'PENDING' }),
       this.o.subs.countDocuments({ seller: seller._id, status: { $in: ['CONFIRMED', 'PROCESSING'] } }),
       this.o.returns.countDocuments({ seller: seller._id, status: { $in: ['REQUESTED', 'APPROVED', 'RECEIVED'] } }),
-      this.o.subs.countDocuments({ seller: seller._id, paymentStatus: 'PROOF_SUBMITTED' }),
+      this.o.subs.countDocuments({ seller: seller._id, status: 'AWAITING_PAYMENT', paymentStatus: 'PROOF_SUBMITTED' }),
       this.o.subs.aggregate([
         { $match: { ...live, createdAt: { $gte: since30 } } },
         { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Africa/Cairo' } }, total: { $sum: '$itemsTotal' }, orders: { $sum: 1 } } },
@@ -877,7 +920,7 @@ export class AdminOrdersController {
   @AdminPerm('products')
   @Post('reviews/:id/visibility')
   async hideReview(@Param('id') id: string, @Body(new Zod(z.object({ hidden: z.boolean() }))) b: { hidden: boolean }) {
-    const r = await this.o.reviews.findByIdAndUpdate(id, { hidden: b.hidden }, { new: true });
+    const r = await this.o.reviews.findByIdAndUpdate(id, { hidden: b.hidden }, { returnDocument: 'after' });
     if (!r) throw new NotFoundException();
     await recomputeRatings(this.o, r.product, r.seller);
     return r;

@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Table } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useLoad } from '@/components/ui';
+import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useAttempt, useLoad } from '@/components/ui';
 import { api, del, post, put } from '@/lib/api';
 import { tx } from '@/lib/format';
 
@@ -13,6 +13,7 @@ export default function AdminCategories() {
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/admin/categories'), []);
   const [editing, setEditing] = useState<any>(null);
   const roots = (data ?? []).filter((c) => !c.parent);
@@ -32,7 +33,7 @@ export default function AdminCategories() {
               <td>{c.active ? <Badge tone="solid">{t('active')}</Badge> : <Badge tone="muted">off</Badge>}</td>
               <td className="whitespace-nowrap text-end">
                 <button className="label me-4 underline underline-offset-4" onClick={() => setEditing(c)}>{tc('edit')}</button>
-                <button className="label text-muted underline underline-offset-4" onClick={async () => { if (confirm(`${tc('delete')}?`)) { try { await del(`/admin/categories/${c._id}`); reload(); } catch (e: any) { alert(e.message); } } }}>{tc('delete')}</button>
+                <button className="label text-muted underline underline-offset-4" onClick={() => confirm(`${tc('delete')}?`) && attempt(async () => { await del(`/admin/categories/${c._id}`); reload(); })}>{tc('delete')}</button>
               </td>
             </tr>
           ))}
@@ -81,7 +82,7 @@ function CategoryModal({ c, roots, onClose, onSaved }: { c: any; roots: any[]; o
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>
           <Button loading={busy} disabled={!f.departments.length} onClick={() => run(async () => {
-            const body = { ...f, parent: f.parent || null, slug: f.slug || undefined, image: f.image[0], commissionRate: f.commissionRate === '' ? null : Number(f.commissionRate) };
+            const body = { ...f, parent: f.parent || null, slug: f.slug || undefined, image: f.image[0] ?? '', commissionRate: f.commissionRate === '' ? null : Number(f.commissionRate) };
             if (c._id) await put(`/admin/categories/${c._id}`, body);
             else await post('/admin/categories', body);
             onSaved();

@@ -3,15 +3,17 @@ import { useLocale, useTranslations } from 'next-intl';
 import { BarChart, Section, Stat, Stats, Table } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
 import { OrderStatus } from '@/components/shop/Status';
-import { Button, Loading, useLoad } from '@/components/ui';
+import { ErrorText, Button, Loading, useLoad } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { api } from '@/lib/api';
 import { date, money } from '@/lib/format';
 
 export default function SellerDashboard() {
   const t = useTranslations('seller');
+  const tc = useTranslations('common');
   const locale = useLocale();
-  const { data: d, loading } = useLoad<any>(() => api('/seller/dashboard'), []);
+  const { data: d, loading, error: loadError } = useLoad<any>(() => api('/seller/dashboard'), []);
+  if (loadError && !d) return <ErrorText error={loadError} />;
   if (loading || !d) return <Loading />;
   const L = (p: string) => `/${locale}${p}`;
   return (
@@ -29,7 +31,7 @@ export default function SellerDashboard() {
       </Stats>
       <Section title={t('last30')}><BarChart data={d.chart} /></Section>
       <Section title={t('recentOrders')} actions={<Link href="/seller/orders" className="label underline underline-offset-4">→</Link>}>
-        <Table head={['#', t('customer'), 'Date', 'Total', 'Status']} empty={!d.recent.length}>
+        <Table head={['#', t('customer'), tc('date'), tc('total'), tc('status')]} empty={!d.recent.length}>
           {d.recent.map((s: any) => (
             <tr key={s._id}>
               <td><Link href={`/seller/orders/${s._id}`} className="underline underline-offset-4">{s.number}</Link></td>

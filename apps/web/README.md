@@ -15,7 +15,8 @@ The storefront, customer account, seller panel and admin panel for OTD, built wi
 | `src/components/shop` | Header, listings, filters, product view, bag drawer, address form, panel shells |
 | `src/components/seller` | Product editor, invoice view |
 | `src/lib/` | API client, server fetch, bag/session store, money and date formatting |
-| `src/i18n/`, `src/middleware.ts` | Locale routing |
+| `src/lib/errors.ts` | What the API says, in the shopper's words and language |
+| `src/i18n/`, `src/middleware.ts` | Locale routing; passes the shopper's address to the API |
 
 ## Running
 
@@ -25,13 +26,13 @@ The API must be running too. From the repo root, `pnpm dev` starts both.
 pnpm --filter web dev
 ```
 
-Environment variables are in [`.env.example`](.env.example): `API_URL` (default `http://localhost:4000`) and `SITE_URL`.
+Environment variables are in [`.env.example`](.env.example): `API_URL` (default `http://localhost:4000`), `SITE_URL`, and `PROXY_SECRET` (production: the same value as on the API).
 
 ## Tests
 
 | Script | What it runs |
 |---|---|
-| `pnpm --filter web test` | Vitest unit tests (`test/unit`): formatting, translation file checks, middleware matcher |
+| `pnpm --filter web test` | Vitest unit tests (`test/unit`): formatting, translation file checks, error messages, middleware |
 | `pnpm --filter web test:e2e` | Playwright (`e2e/`) against a running web + API at `WEB_URL` (default `http://localhost:3100`). Covers the storefront, auth, checkout through delivery, admin approval, smoke tests of every page in EN and AR, accessibility (axe) and security |
 
 `pnpm test:all` from the repo root builds everything, starts throwaway servers and runs all of it. See [TESTING.md](../../TESTING.md).

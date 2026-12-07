@@ -76,7 +76,8 @@ Outfit-The-Day/
 │     ├─ src/modules/         auth, account (+ geo), catalog, files, orders, notify, finance, admin
 │     ├─ src/db/              schemas, connection, settings service
 │     ├─ src/common/          auth guards, pricing, utilities (+ Jest specs)
-│     ├─ src/seed.ts          demo data
+│     ├─ src/setup.ts         first data of a real shop
+│     ├─ src/seed.ts          demo data (local only)
 │     ├─ scripts/e2e.mjs      full marketplace scenario
 │     └─ test/integration/    HTTP integration tests (node:test)
 ├─ packages/shared/           shared TypeScript types and enums
@@ -146,7 +147,7 @@ Status as of November 2026: ✅ done · 🟡 done except the items in bold.
 | 6 | **Admin and launch** | Admin panels, CMS, reports and exports, admin permissions, SEO, performance, security review, backups, legal pages, deployment | 🟡 Panels, CMS, CSV/XLSX reports, permissions, rate limits, file checks, SEO, CSRF tokens, production config checks and backup scripts are done. **Still to do: final legal text, deployment** |
 
 ### Remaining before launch
-1. Deployment: web on Vercel, API on Railway/Render, MongoDB Atlas, domain, SMTP account. Set `SITE_URL` on the web app to the real domain, since canonical URLs, hreflang and the sitemap are built from it. On the API set `NODE_ENV=production`, real JWT secrets, `WEB_ORIGIN` and the `R2_*` settings (it will not start without them), turn on Atlas Cloud Backup, and schedule `pnpm --filter api backup`.
+1. Deployment, step by step in the [README](README.md#deployment): web on Vercel, API on Railway/Render, MongoDB Atlas, domain, email account. Set `SITE_URL` on the web app to the real domain, since canonical URLs, hreflang and the sitemap are built from it. On the API set `NODE_ENV=production`, real JWT secrets, `PROXY_SECRET` (same on the web app), `WEB_ORIGIN` and the `R2_*` settings (it will not start without them), turn on Atlas Cloud Backup, and schedule `pnpm --filter api backup`.
 2. Final legal text (terms, privacy, returns, seller agreement) reviewed by a lawyer.
 
 ## 8. Phase 2+ (out of the MVP)

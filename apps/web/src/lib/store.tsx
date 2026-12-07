@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { api, del, post, put } from './api';
+import { api, del, post, put, rememberSession } from './api';
 
 /* ───────── Auth ───────── */
 export type Me = {
@@ -20,6 +20,8 @@ const AuthContext = createContext<AuthCtx>({ me: null, loading: true, reload: as
 
 /* ───────── Bag ───────── */
 export type BagItem = { product: string; variant: string; qty: number };
+/** The most of one size per order (the API refuses more, and would refuse to price the whole bag). */
+export const MAX_QTY = 20;
 type BagCtx = {
   items: BagItem[];
   count: number;
@@ -49,6 +51,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<BagItem[]>([]);
+  const [bagLoaded, setBagLoaded] = useState(false); // until then `items` is not this browser's bag yet
   const [open, setOpen] = useState(false);
   const [wish, setWish] = useState<Set<string>>(new Set());
   const syncing = useRef(false); // merge with the server bag started
@@ -58,6 +61,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     try {
       const m = await api<Me>('/auth/me');
       setMe(m);
+      rememberSession(true);
       return m;
     } catch {
       setMe(null);
@@ -69,8 +73,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setItems(readBag());
+    setBagLoaded(true);
     void reload();
   }, [reload]);
+
+  // Products are often opened in several tabs: every tab follows the same bag instead of overwriting the others'.
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key === BAG_KEY) setItems(readBag());
+    };
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
+  }, []);
 
   // On login: merge the guest bag with the saved server bag, load wishlist.
   useEffect(() => {
@@ -105,13 +119,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   // Persist bag locally and (debounced) on the server for logged-in users.
   useEffect(() => {
+    if (!bagLoaded) return;
     try {
       localStorage.setItem(BAG_KEY, JSON.stringify(items));
     } catch {}
     if (!me || !synced.current) return;
     const t = setTimeout(() => put('/account/cart', { items }).catch(() => {}), 600);
     return () => clearTimeout(t);
-  }, [items, me]);
+  }, [items, me, bagLoaded]);
 
   const bag = useMemo<BagCtx>(
     () => ({
@@ -122,10 +137,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       add: (i) =>
         setItems((cur) => {
           const ex = cur.find((x) => x.variant === i.variant);
-          if (ex) return cur.map((x) => (x.variant === i.variant ? { ...x, qty: Math.min(20, x.qty + i.qty) } : x));
-          return [...cur, i];
+          if (ex) return cur.map((x) => (x.variant === i.variant ? { ...x, qty: Math.min(MAX_QTY, x.qty + i.qty) } : x));
+          return [...cur, { ...i, qty: Math.min(MAX_QTY, i.qty) }];
         }),
-      setQty: (variant, qty) => setItems((cur) => cur.map((x) => (x.variant === variant ? { ...x, qty: Math.max(1, Math.min(20, qty)) } : x))),
+      setQty: (variant, qty) => setItems((cur) => cur.map((x) => (x.variant === variant ? { ...x, qty: Math.max(1, Math.min(MAX_QTY, qty)) } : x))),
       remove: (variant) => setItems((cur) => cur.filter((x) => x.variant !== variant)),
       clear: () => setItems([]),
     }),
@@ -156,6 +171,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await post('/auth/logout').catch(() => {});
+    rememberSession(false);
     setMe(null);
     setItems([]);
   }, []);

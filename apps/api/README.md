@@ -7,9 +7,11 @@ The NestJS 11 + MongoDB (Mongoose) REST API for OTD. Every route sits under `/ap
 | Path | Contents |
 |---|---|
 | `src/main.ts` | Bootstrap: config checks, helmet, CORS (`WEB_ORIGIN`), cookie parser, CSRF, `/api` prefix, public `/uploads` |
-| `src/app.module.ts` | Module wiring, rate limiting (300 requests/min per IP), `GET /api/health` |
+| `src/app.module.ts` | Module wiring, rate limiting (300 requests/min per shopper), `GET /api/health` |
 | `src/db/` | Mongoose schemas for all collections, the connection, and the settings service (admin-editable config) |
 | `src/common/auth.ts` | JWT guard, `@Roles` / `@AdminPerm` / `@Public` decorators, `@CurrentUser` |
+| `src/common/throttle.ts` | Who a request counts against: the shopper's address passed on by the web app (`PROXY_SECRET`), the account, or the IP |
+| `src/common/errors.ts` | Turns database errors into 400/409 answers instead of 500 |
 | `src/common/pricing.ts` | Seller discounts, variant pricing, cart totals, how a coupon is split across brands |
 | `src/common/csrf.ts` | Double-submit CSRF middleware (`otd_csrf` cookie ↔ `x-csrf-token` header) |
 | `src/common/env.ts` | Start-up configuration checks (strict in production) |
@@ -25,7 +27,9 @@ The NestJS 11 + MongoDB (Mongoose) REST API for OTD. Every route sits under `/ap
 | `src/modules/notify.ts` | In-site notifications and email (SMTP, or the outbox when SMTP isn't set) |
 | `src/modules/finance.ts` | Commission ledger, billing cycles and invoices, seller payments and their verification |
 | `src/modules/admin.ts` | Dashboard, sellers, users, admins and permissions, categories, coupons, CMS, shipping, reports (CSV/XLSX), settings, outbox |
-| `src/seed.ts` | Resets the database to the demo data (demo logins are listed in the file header) |
+| `src/db/reference.ts` | Governorates, starting categories and placeholder pages, shared by the two scripts below |
+| `src/setup.ts` | First data of a real shop (`setup:prod`): adds what is missing, deletes nothing |
+| `src/seed.ts` | Resets a local database to the demo data (demo logins are listed in the file header) |
 
 Money is stored as integer **piasters** (1 EGP = 100). Query filters such as `minPrice` and `maxPrice` take EGP.
 
@@ -51,7 +55,7 @@ pnpm --filter @otd/shared build
 pnpm --filter api dev
 ```
 
-Other scripts: `build`, `start:prod` (`node dist/main`), `seed`, `lint`, `typecheck`, `backup`, `restore` (see the root README).
+Other scripts: `build`, `start:prod` (`node dist/main`), `seed`, `setup:prod`, `lint`, `typecheck`, `backup`, `restore` (see the root README).
 
 Environment variables are listed in [`.env.example`](.env.example) and in the root [README](../../README.md#configuration).
 

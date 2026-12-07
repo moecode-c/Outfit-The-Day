@@ -8,6 +8,7 @@ import { Link, useRouter } from '@/i18n/routing';
 import { api, ApiError, post } from '@/lib/api';
 import { money, tx } from '@/lib/format';
 import { useAuth, useBag } from '@/lib/store';
+import { Img } from '@/components/Img';
 
 export default function CheckoutPage() {
   const t = useTranslations('checkout');
@@ -23,8 +24,8 @@ export default function CheckoutPage() {
   const [method, setMethod] = useState<'COD' | 'INSTAPAY'>('COD');
   const [coupon] = useState<string | undefined>(() => (typeof window !== 'undefined' ? sessionStorage.getItem('otd-coupon') ?? undefined : undefined));
   const address = addresses.data?.find((a) => a._id === addressId);
-  const { data, loading } = usePricedBag({ couponCode: coupon, governorate: address?.governorate?._id });
-  const { busy, error, run, setError } = useAction();
+  const { data, loading, error: priceError, reload } = usePricedBag({ couponCode: coupon, governorate: address?.governorate?._id });
+  const { busy, error, run } = useAction();
 
   useEffect(() => {
     if (!authLoading && !me) router.replace('/login?next=/checkout');
@@ -45,13 +46,17 @@ export default function CheckoutPage() {
   const place = () =>
     run(async () => {
       try {
-        const r = await post<{ number: string }>('/orders', { items: bag.items, addressId, paymentMethod: method, couponCode: data?.coupon?.code });
+        // "Only 2 left — quantity adjusted at checkout": order what the summary shows.
+        const stock = new Map<string, number>(data.groups.flatMap((g: any) => g.items.map((l: any) => [l.variant, l.stock])));
+        const items = bag.items.map((i) => ({ ...i, qty: Math.min(i.qty, stock.get(i.variant) ?? i.qty) }));
+        const r = await post<{ number: string }>('/orders', { items, addressId, paymentMethod: method, couponCode: data?.coupon?.code });
         bag.clear();
         try { sessionStorage.removeItem('otd-coupon'); } catch {}
         router.push(`/account/orders/${r.number}?placed=1`);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) setError(t('changed'));
-        throw e;
+        if (!(e instanceof ApiError) || e.status !== 409) throw e;
+        reload(); // show what changed
+        throw e.data?.cart ? new Error(t('changed')) : e;
       }
     });
 
@@ -84,7 +89,7 @@ export default function CheckoutPage() {
 
           <section>
             <h2 className="label mb-6">3 · {t('review')}</h2>
-            {!data ? <Loading /> : data.groups.map((g: any) => (
+            {!data ? !priceError && <Loading /> : data.groups.map((g: any) => (
               <div key={g.seller._id} className="mb-6 border-t border-ink pt-4">
                 <div className="flex justify-between">
                   <p className="label">{tx(g.seller.storeName, locale)}</p>
@@ -92,12 +97,11 @@ export default function CheckoutPage() {
                 </div>
                 {g.items.map((l: any) => (
                   <div key={l.variant} className="mt-4 flex gap-4 text-sm">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={l.image} alt="" className="h-20 w-15 object-cover" />
+                    <Img src={l.image} width={400} className="h-20 w-15 object-cover" />
                     <div className="flex-1">
                       <p>{tx(l.title, locale)}</p>
-                      <p className="text-muted">{tx(l.colorName, locale)} · {l.size} · ×{l.qty}</p>
-                      {l.issue && <p className="text-xs text-danger">{l.issue}</p>}
+                      <p className="text-muted">{tx(l.colorName, locale)} · {l.size} · ×{l.issue === 'LOW_STOCK' ? Math.min(l.qty, l.stock) : l.qty}</p>
+                      {l.issue && <p className="text-xs text-danger">{l.issue === 'LOW_STOCK' ? tb('lowStock', { n: l.stock }) : l.issue === 'OUT_OF_STOCK' ? tb('outOfStock') : tb('unavailable')}</p>}
                     </div>
                     <p>{money(l.lineTotal, locale)}</p>
                   </div>
@@ -122,9 +126,8 @@ export default function CheckoutPage() {
                 <div className="flex justify-between border-t border-ink pt-3 text-base font-medium"><dt>{tb('total')}</dt><dd>{money(data.totals.total, locale)}</dd></div>
               </dl>
             )}
-            {data?.couponError && <p className="mt-3 text-xs text-danger">{data.couponError}</p>}
-            <div className="mt-4"><ErrorText error={error} /></div>
-            <Button size="lg" className="mt-6 w-full" loading={busy} disabled={loading || !addressId || adding || !data || data.issues.some((i: string) => i !== 'LOW_STOCK')} onClick={place}>
+            <div className="mt-4 space-y-2"><ErrorText error={data?.couponError} /><ErrorText error={error ?? priceError} /></div>
+            <Button size="lg" className="mt-6 w-full" loading={busy} disabled={loading || !!priceError || !addressId || adding || !data || data.issues.some((i: string) => i !== 'LOW_STOCK')} onClick={place}>
               {t('placeOrder')}
             </Button>
             <Link href="/bag" className="label mt-4 block text-center text-muted underline underline-offset-4">{tb('viewBag')}</Link>

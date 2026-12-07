@@ -2,7 +2,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
 import { AddressText } from '@/components/shop/AddressForm';
-import { Button, Loading, useLoad } from '@/components/ui';
+import { ErrorText, Button, Loading, useLoad } from '@/components/ui';
 import { api } from '@/lib/api';
 import { date, money, tx } from '@/lib/format';
 
@@ -12,7 +12,8 @@ export default function InvoicePage() {
   const t = useTranslations('orders');
   const tc = useTranslations('common');
   const locale = useLocale();
-  const { data: o, loading } = useLoad<any>(() => api(`/orders/${number}`), [number]);
+  const { data: o, loading, error: loadError } = useLoad<any>(() => api(`/orders/${number}`), [number]);
+  if (loadError && !o) return <ErrorText error={loadError} />;
   if (loading || !o) return <Loading />;
   return (
     <div className="mx-auto max-w-3xl">

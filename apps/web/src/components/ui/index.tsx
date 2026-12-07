@@ -4,7 +4,9 @@ import { useLocale, useTranslations } from 'next-intl';
 import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { upload } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { cx, money } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 /* ───────── Buttons ───────── */
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'solid' | 'outline' | 'ghost' | 'danger'; size?: 'sm' | 'md' | 'lg'; loading?: boolean };
@@ -138,22 +140,16 @@ export function Price({ price, original, className }: { price: number; original?
 }
 
 export function Stars({ value, size = 12, onChange }: { value: number; size?: number; onChange?: (v: number) => void }) {
+  const star = (i: number) => (
+    <svg key={i} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill={i <= Math.round(value) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5">
+      <path d="M12 2.5l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17.4l-6.1 3.5 1.5-6.8L2.2 9.5l6.9-.7z" />
+    </svg>
+  );
+  if (!onChange) return <span role="img" aria-label={`${value} / 5`} className="inline-flex gap-0.5" dir="ltr">{[1, 2, 3, 4, 5].map(star)}</span>;
   return (
     <span className="inline-flex gap-0.5" dir="ltr">
       {[1, 2, 3, 4, 5].map((i) => (
-        <svg
-          key={i}
-          width={size}
-          height={size}
-          viewBox="0 0 24 24"
-          onClick={onChange ? () => onChange(i) : undefined}
-          className={cx(onChange && 'cursor-pointer')}
-          fill={i <= Math.round(value) ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeWidth="1.5"
-        >
-          <path d="M12 2.5l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17.4l-6.1 3.5 1.5-6.8L2.2 9.5l6.9-.7z" />
-        </svg>
+        <button key={i} type="button" aria-label={`${i} / 5`} aria-pressed={i === value} onClick={() => onChange(i)}>{star(i)}</button>
       ))}
     </span>
   );
@@ -166,8 +162,9 @@ export function Notice({ children, tone = 'default' }: { children: React.ReactNo
 }
 
 export function ErrorText({ error }: { error: any }) {
+  const locale = useLocale();
   if (!error) return null;
-  return <p className="text-sm text-danger">{typeof error === 'string' ? error : error.message}</p>;
+  return <p role="alert" className="text-sm text-danger">{errorText(error, locale)}</p>;
 }
 
 /* ───────── Overlays ───────── */
@@ -188,14 +185,18 @@ function useLockScroll(open: boolean) {
   }, [open]);
 }
 
-export function Modal({ open, onClose, children, wide, title }: { open: boolean; onClose: () => void; children: React.ReactNode; wide?: boolean; title?: React.ReactNode }) {
-  const mounted = useMounted();
-  useLockScroll(open);
+export function useEscape(open: boolean, onClose: () => void) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     if (open) window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [open, onClose]);
+}
+
+export function Modal({ open, onClose, children, wide, title }: { open: boolean; onClose: () => void; children: React.ReactNode; wide?: boolean; title?: React.ReactNode }) {
+  const mounted = useMounted();
+  useLockScroll(open);
+  useEscape(open, onClose);
   if (!mounted) return null;
   return createPortal(
     <AnimatePresence>
@@ -231,6 +232,7 @@ export function Drawer({ open, onClose, children, title, side = 'end' }: { open:
   const mounted = useMounted();
   const locale = useLocale();
   useLockScroll(open);
+  useEscape(open, onClose);
   if (!mounted) return null;
   const fromRight = (side === 'end') !== (locale === 'ar');
   return createPortal(
@@ -239,6 +241,8 @@ export function Drawer({ open, onClose, children, title, side = 'end' }: { open:
         <motion.div className="fixed inset-0 z-[70]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <div className="absolute inset-0 bg-black/30" onClick={onClose} />
           <motion.aside
+            role="dialog"
+            aria-modal="true"
             className={cx('absolute top-0 flex h-full w-full max-w-md flex-col bg-canvas', fromRight ? 'right-0' : 'left-0')}
             initial={{ x: fromRight ? '100%' : '-100%' }}
             animate={{ x: 0 }}
@@ -269,7 +273,7 @@ export function Toaster() {
   useEffect(() => {
     pushToast = (m) => {
       const id = Date.now() + Math.random();
-      setItems((s) => [...s, { id, m }]);
+      setItems((s) => (s.some((x) => x.m === m) ? s : [...s, { id, m }])); // several requests can fail for one reason
       setTimeout(() => setItems((s) => s.filter((x) => x.id !== id)), 3200);
     };
     return () => {
@@ -322,18 +326,17 @@ export function ImagesInput({ value, onChange, max = 12 }: { value: string[]; on
       <div className="flex flex-wrap gap-3">
         {value.map((src, i) => (
           <div key={src + i} className="group relative h-28 w-22 overflow-hidden bg-wash">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={src} alt="" className="h-full w-full object-cover" />
-            <div className="absolute inset-x-0 bottom-0 flex justify-between bg-canvas/90 px-1 text-xs opacity-0 transition-opacity group-hover:opacity-100">
-              <button type="button" onClick={() => move(i, -1)}>‹</button>
-              <button type="button" onClick={() => onChange(value.filter((_, k) => k !== i))}>✕</button>
-              <button type="button" onClick={() => move(i, 1)}>›</button>
+            <Img src={src} width={400} className="h-full w-full object-cover" />
+            <div className="absolute inset-x-0 bottom-0 flex justify-between bg-canvas/90 px-1 text-xs transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0">
+              <button type="button" className="px-1" aria-label={t('prev')} onClick={() => move(i, -1)}>‹</button>
+              <button type="button" className="px-1" aria-label={t('remove')} onClick={() => onChange(value.filter((_, k) => k !== i))}>✕</button>
+              <button type="button" className="px-1" aria-label={t('next')} onClick={() => move(i, 1)}>›</button>
             </div>
             {i === 0 && <span className="absolute top-1 start-1 bg-ink px-1 text-[9px] text-canvas">1</span>}
           </div>
         ))}
         {value.length < max && (
-          <button type="button" onClick={() => ref.current?.click()} className="grid h-28 w-22 place-items-center border border-dashed border-subtle text-muted hover:border-ink">
+          <button type="button" aria-label={t('upload')} disabled={busy} onClick={() => ref.current?.click()} className="grid h-28 w-22 place-items-center border border-dashed border-subtle text-muted hover:border-ink">
             {busy ? <Spinner /> : '+'}
           </button>
         )}
@@ -362,6 +365,7 @@ export function FileInput({ value, onChange, visibility = 'private', accept = 'i
       setErr(e.message);
     } finally {
       setBusy(false);
+      if (ref.current) ref.current.value = ''; // picking the same file again must work
     }
   };
   return (
@@ -384,18 +388,27 @@ export function FileInput({ value, onChange, visibility = 'private', accept = 'i
 
 /* ───────── Data hook ───────── */
 export function useLoad<T>(fn: () => Promise<T>, deps: any[] = []) {
+  const locale = useLocale();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const run = useCallback(async () => {
+    // Filters can change while a request is on its way: only the newest answer counts.
+    const mine = ++latest.current;
+    const current = () => mine === latest.current;
     setLoading(true);
     setError(null);
     try {
-      setData(await fn());
+      const d = await fn();
+      if (current()) setData(d);
     } catch (e) {
-      setError(e);
+      if (current()) {
+        setError(e);
+        toast(errorText(e, locale)); // an empty list must not look like "nothing here"
+      }
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
@@ -424,6 +437,12 @@ export function useAction() {
     }
   }, []);
   return { busy, error, run, setError };
+}
+
+/** For one-click actions with no form to show an error in: say what failed in a toast. */
+export function useAttempt() {
+  const locale = useLocale();
+  return useCallback((fn: () => Promise<unknown>) => void fn().catch((e) => toast(errorText(e, locale))), [locale]);
 }
 
 export function Loading() {

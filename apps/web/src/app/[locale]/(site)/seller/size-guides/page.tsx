@@ -3,12 +3,13 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageTitle } from '@/components/shop/PanelShell';
 import { SizeGuideTable } from '@/components/shop/ProductView';
-import { Button, Empty, ErrorText, Field, I18nInput, Input, Loading, Modal, Select, useAction, useLoad } from '@/components/ui';
+import { Button, Empty, ErrorText, Field, I18nInput, Input, Loading, Modal, Select, useAction, useAttempt, useLoad } from '@/components/ui';
 import { api, del, post, put } from '@/lib/api';
 
 export default function SizeGuides() {
   const t = useTranslations('seller');
   const tc = useTranslations('common');
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/seller/size-guides'), []);
   const [editing, setEditing] = useState<any>(null);
   return (
@@ -22,7 +23,7 @@ export default function SizeGuides() {
                 <p className="label">{g.name} · {g.unit}</p>
                 <div className="flex gap-4">
                   <button className="label underline underline-offset-4" onClick={() => setEditing(g)}>{tc('edit')}</button>
-                  <button className="label text-muted underline underline-offset-4" onClick={async () => { if (confirm(`${tc('delete')}?`)) { await del(`/seller/size-guides/${g._id}`); reload(); } }}>{tc('delete')}</button>
+                  <button className="label text-muted underline underline-offset-4" onClick={() => confirm(`${tc('delete')}?`) && attempt(async () => { await del(`/seller/size-guides/${g._id}`); reload(); })}>{tc('delete')}</button>
                 </div>
               </div>
               <SizeGuideTable guide={g} />

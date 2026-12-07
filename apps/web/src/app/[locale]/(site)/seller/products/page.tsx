@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { egpInput, fromEgp, Table, Tabs } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
 import { ProductStatus } from '@/components/shop/Status';
-import { Button, Input, Loading, Modal, Pager, toast, useAction, useLoad } from '@/components/ui';
+import { Button, ErrorText, Input, Loading, Modal, Pager, toast, useAction, useAttempt, useLoad } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { api, del, patch } from '@/lib/api';
 import { firstImage, money, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 export default function SellerProducts() {
   const t = useTranslations('seller');
@@ -17,6 +18,7 @@ export default function SellerProducts() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [stockFor, setStockFor] = useState<any>(null);
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any>(() => api(`/seller/products?page=${page}&status=${status}&q=${encodeURIComponent(q)}`), [page, status, q]);
 
   return (
@@ -29,15 +31,14 @@ export default function SellerProducts() {
           <Table head={['', t('title'), t('basePrice'), t('stock'), tc('status'), '']} empty={!data?.items.length}>
             {data?.items.filter((p: any) => p.statusReason !== 'DELETED').map((p: any) => (
               <tr key={p._id}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <td className="w-14"><img src={firstImage(p)} alt="" className="h-14 w-10 object-cover" /></td>
+                <td className="w-14"><Img src={firstImage(p)} width={400} className="h-14 w-10 max-w-none object-cover" /></td>
                 <td><Link href={`/seller/products/${p._id}`} className="hover:underline">{tx(p.title, locale)}</Link>{p.status === 'REJECTED' && <p className="text-xs text-danger">{p.statusReason}</p>}</td>
                 <td>{money(p.effectivePrice ?? p.price, locale)}{p.onSale && <span className="ms-2 text-xs text-muted line-through">{money(p.price, locale)}</span>}</td>
                 <td className={p.totalStock === 0 ? 'text-danger' : ''}>{p.totalStock}</td>
                 <td><ProductStatus s={p.status} /></td>
                 <td className="whitespace-nowrap text-end">
                   <button className="label me-4 underline underline-offset-4" onClick={() => setStockFor(p)}>{t('quickStock')}</button>
-                  <button className="label text-muted underline underline-offset-4" onClick={async () => { if (confirm(`${tc('delete')}?`)) { await del(`/seller/products/${p._id}`); reload(); } }}>{tc('delete')}</button>
+                  <button className="label text-muted underline underline-offset-4" onClick={() => confirm(`${tc('delete')}?`) && attempt(async () => { await del(`/seller/products/${p._id}`); reload(); })}>{tc('delete')}</button>
                 </td>
               </tr>
             ))}
@@ -55,7 +56,7 @@ function QuickStock({ p, onClose, onSaved }: { p: any; onClose: () => void; onSa
   const tc = useTranslations('common');
   const locale = useLocale();
   const [price, setPrice] = useState(egpInput(p.price));
-  const [rows, setRows] = useState(p.variants.map((v: any) => ({ id: v._id, stock: v.stock, size: v.size, color: p.colors.find((c: any) => c._id === v.color) })));
+  const [rows, setRows] = useState(p.variants.map((v: any) => ({ id: v._id, stock: v.stock, prevStock: v.stock, size: v.size, color: p.colors.find((c: any) => c._id === v.color) })));
   const { busy, error, run } = useAction();
   return (
     <Modal open onClose={onClose} title={t('quickStock')}>
@@ -71,10 +72,10 @@ function QuickStock({ p, onClose, onSaved }: { p: any; onClose: () => void; onSa
           </div>
         ))}
       </div>
-      {error && <p className="mt-3 text-sm text-danger">{String(error)}</p>}
+      <div className="mt-3"><ErrorText error={error} /></div>
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>
-        <Button loading={busy} onClick={() => run(async () => { await patch(`/seller/products/${p._id}/stock`, { price: fromEgp(price) ?? undefined, variants: rows.map((r: any) => ({ id: r.id, stock: r.stock })) }); toast(tc('done')); onSaved(); })}>{tc('save')}</Button>
+        <Button loading={busy} onClick={() => run(async () => { await patch(`/seller/products/${p._id}/stock`, { price: fromEgp(price) ?? undefined, variants: rows.map((r: any) => ({ id: r.id, stock: r.stock, prevStock: r.prevStock })) }); toast(tc('done')); onSaved(); })}>{tc('save')}</Button>
       </div>
     </Modal>
   );

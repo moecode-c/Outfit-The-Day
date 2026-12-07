@@ -69,6 +69,7 @@
     "page": "Page {n} of {total}",
     "from": "From",
     "to": "To",
+    "more": "Show more",
     "copy": "Copy",
     "copied": "Copied"
   },
@@ -85,7 +86,7 @@
     "privacy": "Privacy",
     "sellerAgreement": "Seller agreement",
     "payments": "Cash on delivery · InstaPay",
-    "rights": "© 2026 Outfit The Day"
+    "rights": "© {year} Outfit The Day"
   },
   "home": {
     "shopNow": "Shop now",
@@ -509,6 +510,7 @@
     "invoice": "Invoice",
     "period": "Period",
     "due": "Due",
+    "openingBalance": "Opening balance",
     "amountDue": "Amount due",
     "entry": {
       "COMMISSION": "Commission",
@@ -665,6 +667,14 @@
     "newAdmin": "Add admin",
     "revoke": "Revoke admin",
     "featured": "Featured"
+  },
+  "errorPage": {
+    "notFoundTitle": "Page not found",
+    "notFoundText": "This page has moved, or the piece is no longer available.",
+    "title": "Something went wrong",
+    "text": "Please try again. If it keeps happening, come back in a few minutes.",
+    "retry": "Try again",
+    "home": "Back to home"
   },
   "hero": {
     "kicker": "Autumn / Winter 2026",

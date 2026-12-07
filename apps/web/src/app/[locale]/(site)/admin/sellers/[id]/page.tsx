@@ -15,11 +15,12 @@ export default function AdminSeller() {
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
-  const { data: s, loading, reload } = useLoad<any>(() => api(`/admin/sellers/${id}`), [id]);
+  const { data: s, loading, reload, error: loadError } = useLoad<any>(() => api(`/admin/sellers/${id}`), [id]);
   const fin = useLoad<any>(() => api(`/admin/finance/sellers/${id}`).catch(() => null), [id]);
   const [dialog, setDialog] = useState<'' | 'reject' | 'suspend'>('');
   const [rate, setRate] = useState<string | null>(null);
   const act = useAction();
+  if (loadError && !s) return <ErrorText error={loadError} />;
   if (loading && !s) return <Loading />;
   if (!s) return null;
   const go = (action: string, body: any = {}) => act.run(async () => { await post(`/admin/sellers/${id}/${action}`, body); setDialog(''); toast(tc('done')); reload(); });
@@ -74,7 +75,7 @@ export default function AdminSeller() {
             <p className="label mb-3">{t('commissionOverride')}</p>
             <div className="flex gap-3">
               <Input type="number" min={0} max={100} step="0.5" className="max-w-32" placeholder="—" value={rate ?? (s.commissionRate ?? '')} onChange={(e) => setRate(e.target.value)} />
-              <Button size="sm" variant="outline" onClick={() => go('commission', { commissionRate: rate === '' || rate == null ? null : Number(rate) })}>{tc('save')}</Button>
+              <Button size="sm" variant="outline" loading={act.busy} disabled={rate === null} onClick={() => go('commission', { commissionRate: rate === '' ? null : Number(rate) })}>{tc('save')}</Button>
             </div>
             <p className="mt-2 text-xs text-muted">Empty = category / platform default.</p>
           </div>

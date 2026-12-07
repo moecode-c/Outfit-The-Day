@@ -3,9 +3,10 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Table, Tabs } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useLoad } from '@/components/ui';
+import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useAttempt, useLoad } from '@/components/ui';
 import { api, del, patch, post, put } from '@/lib/api';
 import { tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 export default function AdminContent() {
   const t = useTranslations('admin');
@@ -25,6 +26,7 @@ function Banners() {
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/admin/banners'), []);
   const [editing, setEditing] = useState<any>(null);
   if (loading && !data) return <Loading />;
@@ -34,15 +36,14 @@ function Banners() {
       <Table head={['', t('headline'), t('placement'), t('sort'), tc('status'), '']} empty={!data?.length}>
         {data?.map((b) => (
           <tr key={b._id}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <td className="w-24">{b.image && <img src={b.image} alt="" className="h-12 w-20 object-cover" />}</td>
+            <td className="w-24">{b.image && <Img src={b.image} width={400} className="h-12 w-20 max-w-none object-cover" />}</td>
             <td>{tx(b.title, locale)}<p className="text-xs text-muted">{b.link}</p></td>
             <td>{b.placement}</td>
             <td>{b.sort}</td>
             <td>{b.active ? <Badge tone="solid">{t('active')}</Badge> : <Badge tone="muted">off</Badge>}</td>
             <td className="whitespace-nowrap text-end">
               <button className="label me-4 underline" onClick={() => setEditing(b)}>{tc('edit')}</button>
-              <button className="label text-muted underline" onClick={async () => { if (confirm(`${tc('delete')}?`)) { await del(`/admin/banners/${b._id}`); reload(); } }}>{tc('delete')}</button>
+              <button className="label text-muted underline" onClick={() => confirm(`${tc('delete')}?`) && attempt(async () => { await del(`/admin/banners/${b._id}`); reload(); })}>{tc('delete')}</button>
             </td>
           </tr>
         ))}
@@ -76,7 +77,7 @@ function BannerModal({ b, onClose, onSaved }: { b: any; onClose: () => void; onS
         <ErrorText error={error} />
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>
-          <Button loading={busy} onClick={() => run(async () => { const body = { ...f, image: f.image[0] }; if (b._id) await put(`/admin/banners/${b._id}`, body); else await post('/admin/banners', body); onSaved(); })}>{tc('save')}</Button>
+          <Button loading={busy} onClick={() => run(async () => { const body = { ...f, image: f.image[0] ?? '' }; if (b._id) await put(`/admin/banners/${b._id}`, body); else await post('/admin/banners', body); onSaved(); })}>{tc('save')}</Button>
         </div>
       </div>
     </Modal>
@@ -87,6 +88,7 @@ function Pages() {
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/admin/pages'), []);
   const [editing, setEditing] = useState<any>(null);
   if (loading && !data) return <Loading />;
@@ -100,7 +102,7 @@ function Pages() {
             <td>{tx(p.title, locale)}</td>
             <td className="whitespace-nowrap text-end">
               <button className="label me-4 underline" onClick={() => setEditing(p)}>{tc('edit')}</button>
-              <button className="label text-muted underline" onClick={async () => { if (confirm(`${tc('delete')}?`)) { await del(`/admin/pages/${p.slug}`); reload(); } }}>{tc('delete')}</button>
+              <button className="label text-muted underline" onClick={() => confirm(`${tc('delete')}?`) && attempt(async () => { await del(`/admin/pages/${p.slug}`); reload(); })}>{tc('delete')}</button>
             </td>
           </tr>
         ))}
@@ -124,7 +126,7 @@ function PageModal({ p, onClose, onSaved }: { p: any; onClose: () => void; onSav
         <ErrorText error={error} />
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>
-          <Button loading={busy} onClick={() => run(async () => { await put('/admin/pages', f); onSaved(); })}>{tc('save')}</Button>
+          <Button loading={busy} onClick={() => run(async () => { await (p._id ? put : post)('/admin/pages', f); onSaved(); })}>{tc('save')}</Button>
         </div>
       </div>
     </Modal>
@@ -134,19 +136,19 @@ function PageModal({ p, onClose, onSaved }: { p: any; onClose: () => void; onSav
 function Looks() {
   const t = useTranslations('admin');
   const locale = useLocale();
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/admin/looks'), []);
   if (loading && !data) return <Loading />;
   return (
     <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
       {data?.map((l) => (
         <div key={l._id}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={l.cover} alt="" className={`aspect-[3/4] w-full object-cover ${l.active ? '' : 'opacity-40'}`} />
+          <Img src={l.cover} width={400} className={`aspect-[3/4] w-full object-cover ${l.active ? '' : 'opacity-40'}`} />
           <p className="mt-2 text-sm">{tx(l.title, locale)}</p>
           <p className="text-xs text-muted">{tx(l.seller?.storeName, locale)}</p>
           <div className="mt-2 flex flex-col gap-2">
-            <Check label={t('featured')} checked={!!l.featured} onChange={async (featured) => { await patch(`/admin/looks/${l._id}`, { featured }); reload(); }} />
-            <Check label={t('active')} checked={!!l.active} onChange={async (active) => { await patch(`/admin/looks/${l._id}`, { active }); reload(); }} />
+            <Check label={t('featured')} checked={!!l.featured} onChange={(featured) => attempt(async () => { await patch(`/admin/looks/${l._id}`, { featured }); reload(); })} />
+            <Check label={t('active')} checked={!!l.active} onChange={(active) => attempt(async () => { await patch(`/admin/looks/${l._id}`, { active }); reload(); })} />
           </div>
         </div>
       ))}

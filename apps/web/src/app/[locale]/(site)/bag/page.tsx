@@ -2,7 +2,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { BagLine, usePricedBag } from '@/components/shop/BagDrawer';
-import { Button, Empty, Input, Loading } from '@/components/ui';
+import { Button, Empty, ErrorText, Input, Loading } from '@/components/ui';
 import { Link, useRouter } from '@/i18n/routing';
 import { money, tx } from '@/lib/format';
 import { useBag } from '@/lib/store';
@@ -15,7 +15,7 @@ export default function BagPage() {
   const router = useRouter();
   const [code, setCode] = useState('');
   const [applied, setApplied] = useState<string | undefined>(() => (typeof window !== 'undefined' ? sessionStorage.getItem('otd-coupon') ?? undefined : undefined));
-  const { data, loading } = usePricedBag({ couponCode: applied });
+  const { data, loading, error } = usePricedBag({ couponCode: applied });
 
   const apply = (c?: string) => {
     setApplied(c);
@@ -34,7 +34,7 @@ export default function BagPage() {
           <Link href="/" className="label mt-6 inline-block underline underline-offset-8">{t('continue')}</Link>
         </div>
       ) : !data ? (
-        <Loading />
+        error ? <div className="mt-12"><ErrorText error={error} /></div> : <Loading />
       ) : (
         <div className="mt-12 grid gap-16 lg:grid-cols-[1fr_380px]">
           <div>
@@ -54,7 +54,7 @@ export default function BagPage() {
                 <Input placeholder={t('couponCode')} value={code} onChange={(e) => setCode(e.target.value)} />
                 <Button size="sm" variant="outline">{t('applyCoupon')}</Button>
               </form>
-              {data.couponError && <p className="mt-2 text-xs text-danger">{data.couponError}</p>}
+              <div className="mt-2"><ErrorText error={data.couponError ?? error} /></div>
               {data.coupon && (
                 <p className="mt-3 flex items-center justify-between text-sm">
                   <span className="label">{data.coupon.code}</span>
@@ -68,7 +68,7 @@ export default function BagPage() {
                 <Row k={t('shipping')} v={t('shippingAtCheckout')} muted />
                 <div className="border-t border-ink pt-3"><Row k={t('total')} v={money(data.totals.items - data.totals.coupon, locale)} strong /></div>
               </dl>
-              <Button size="lg" className="mt-6 w-full" disabled={loading || data.issues.some((i: string) => i !== 'LOW_STOCK')} onClick={() => router.push('/checkout')}>
+              <Button size="lg" className="mt-6 w-full" disabled={loading || !!error || data.issues.some((i: string) => i !== 'LOW_STOCK')} onClick={() => router.push('/checkout')}>
                 {t('checkout')}
               </Button>
               <p className="label mt-4 text-center text-[10px] text-muted">{tf('payments')}</p>

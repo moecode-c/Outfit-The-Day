@@ -15,17 +15,19 @@ import {
   Query,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Error as MongooseError, Model, Types } from 'mongoose';
 import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Public, Roles } from '../common/auth';
 import { productDerived, variantPricing } from '../common/pricing';
-import { escapeRegex, normalizeSearch, paginate, randomCode, slugify, Zod, zEgPhone, zI18n, zId } from '../common/util';
+import { escapeRegex, normalizeSearch, paginate, randomCode, slugify, Zod, zEgPhone, zI18n, zId, zImage } from '../common/util';
 import { COLOR_FAMILIES } from '../db/schemas';
 import { SettingsService } from '../db/settings.service';
 import { FilesService } from './files';
 import { NotifyService } from './notify';
 
 const PUBLIC_PRODUCT = { status: 'LIVE', sellerActive: true };
+/** Deleted products stay in the database for order history; nobody can list, edit or publish them. */
+const NOT_DELETED = { statusReason: { $ne: 'DELETED' } };
 const money = z.number().int().min(0).max(100_000_000);
 
 /* ═════════════ DTOs ═════════════ */
@@ -43,8 +45,8 @@ const ApplyDto = z.object({
 });
 const StoreDto = z.object({
   storeName: zI18n.optional(),
-  logo: z.string().optional(),
-  banner: z.string().optional(),
+  logo: zImage.or(z.literal('')).optional(),
+  banner: zImage.or(z.literal('')).optional(),
   description: zI18n.optional(),
   returnPolicy: zI18n.optional(),
   phone: zEgPhone.optional(),
@@ -63,12 +65,18 @@ const CategoryDto = z.object({
   departments: z.array(z.enum(['WOMEN', 'MEN', 'KIDS', 'UNISEX'])).min(1),
   name: zI18n,
   slug: z.string().optional(),
-  image: z.string().optional(),
+  image: zImage.or(z.literal('')).optional(),
   sort: z.number().int().default(0),
   active: z.boolean().default(true),
   commissionRate: z.number().min(0).max(100).nullable().optional(),
   returnable: z.boolean().default(true),
 });
+/**
+ * Stock forms send the number they were opened with next to the new one. The difference is applied to
+ * the current stock, so saving a form that was open for a while does not undo the sales made meanwhile.
+ */
+const prevStock = z.number().int().min(0).optional();
+const newStock = (current: number, v: { stock: number; prevStock?: number }) => (v.prevStock === undefined ? v.stock : Math.max(0, current + v.stock - v.prevStock));
 const ProductDto = z.object({
   category: zId,
   department: z.enum(['WOMEN', 'MEN', 'KIDS', 'UNISEX']),
@@ -86,7 +94,7 @@ const ProductDto = z.object({
         name: zI18n,
         hex: z.string().regex(/^#[0-9a-f]{6}$/i),
         family: z.enum(COLOR_FAMILIES),
-        images: z.array(z.string()).min(1, 'Each color needs at least one photo').max(12),
+        images: z.array(zImage).min(1, 'Each color needs at least one photo').max(12),
       }),
     )
     .min(1)
@@ -99,6 +107,7 @@ const ProductDto = z.object({
         size: z.string().min(1).max(20),
         sku: z.string().max(60).default(''),
         stock: z.number().int().min(0).max(100000),
+        prevStock, // what the form showed when it was opened
         price: money.nullable().optional(),
       }),
     )
@@ -114,7 +123,7 @@ const DiscountDto = z.object({
 });
 const StockDto = z.object({
   price: money.optional(),
-  variants: z.array(z.object({ id: zId, stock: z.number().int().min(0), price: money.nullable().optional() })).default([]),
+  variants: z.array(z.object({ id: zId, stock: z.number().int().min(0).max(100000), prevStock, price: money.nullable().optional() })).default([]),
 });
 const SizeGuideDto = z.object({
   name: z.string().min(1).max(80),
@@ -126,7 +135,7 @@ const SizeGuideDto = z.object({
 const LookDto = z.object({
   title: zI18n,
   description: zI18n.optional(),
-  cover: z.string().min(1),
+  cover: zImage,
   products: z.array(zId).min(2).max(8),
   active: z.boolean().default(true),
 });
@@ -162,11 +171,28 @@ export class CatalogService {
     return slug;
   }
 
+  /** The category and everything below it. */
   async descendantIds(id: any): Promise<Types.ObjectId[]> {
     const all = await this.categories.find().select('_id parent').lean<any[]>();
-    const out: Types.ObjectId[] = [new Types.ObjectId(String(id))];
-    for (let i = 0; i < out.length; i++) all.filter((c) => String(c.parent) === String(out[i])).forEach((c) => out.push(c._id));
-    return out;
+    const out = new Set([String(id)]);
+    for (const parent of out) for (const c of all) if (String(c.parent) === parent) out.add(String(c._id));
+    return [...out].map((x) => new Types.ObjectId(x));
+  }
+
+  /** Looks are public only while their brand is. */
+  async publicLooks() {
+    return { active: true, seller: { $in: await this.sellers.distinct('_id', { status: 'APPROVED' }) } };
+  }
+
+  /** Runs a load-change-save again when a sale changed the product in between. */
+  async retrying<T>(work: () => Promise<T>, attempts = 5): Promise<T> {
+    for (;;) {
+      try {
+        return await work();
+      } catch (e) {
+        if (!(e instanceof MongooseError.VersionError) || --attempts <= 0) throw e;
+      }
+    }
   }
 
   /** Recompute denormalized fields (price, stock, sizes, search text). */
@@ -195,18 +221,17 @@ export class CatalogService {
     if (q.department) f.department = { $in: [String(q.department).toUpperCase(), 'UNISEX'] };
     if (q.category) {
       const cat = await this.categories.findOne({ slug: q.category }).lean<any>();
-      if (cat) f.category = { $in: await this.descendantIds(cat._id) };
+      f.category = cat ? { $in: await this.descendantIds(cat._id) } : null;
     }
-    if (q.seller) {
+    // A brand page (extra.seller) lists that brand only, whatever ?seller= says.
+    if (q.seller && !extra.seller) {
       const s = await this.sellers.findOne({ slug: q.seller }).lean<any>();
       f.seller = s?._id ?? null;
     }
-    if (q.minPrice || q.maxPrice) {
-      f.effectivePrice = {};
-      if (q.minPrice) f.effectivePrice.$gte = Number(q.minPrice) * 100;
-      if (q.maxPrice) f.effectivePrice.$lte = Number(q.maxPrice) * 100;
-    }
-    if (q.rating) f.rating = { $gte: Number(q.rating) };
+    const number = (v: unknown) => (v && Number.isFinite(Number(v)) ? Number(v) : undefined);
+    const [min, max, rating] = [number(q.minPrice), number(q.maxPrice), number(q.rating)];
+    if (min !== undefined || max !== undefined) f.effectivePrice = { ...(min !== undefined && { $gte: min * 100 }), ...(max !== undefined && { $lte: max * 100 }) };
+    if (rating !== undefined) f.rating = { $gte: rating };
     if (q.onSale === 'true') f.onSale = true;
     if (q.inStock === 'true') f.totalStock = { $gt: 0 };
     if (q.size) f.sizes = { $in: String(q.size).split(',') };
@@ -222,7 +247,7 @@ export class CatalogService {
     const [items, total, facets] = await Promise.all([
       this.products
         .find(f)
-        .sort(sorts[q.sort] ?? sorts.newest)
+        .sort(Object.hasOwn(sorts, q.sort ?? '') ? sorts[q.sort] : sorts.newest)
         .skip(skip)
         .limit(limit)
         .select('title slug price effectivePrice onSale colors.name colors.hex colors.images colors._id rating ratingCount totalStock seller discount department')
@@ -232,7 +257,7 @@ export class CatalogService {
       q.facets === 'false'
         ? null
         : this.products.aggregate([
-            { $match: { ...PUBLIC_PRODUCT, ...extra, ...(f.department ? { department: f.department } : {}), ...(f.category ? { category: f.category } : {}) } },
+            { $match: { ...PUBLIC_PRODUCT, ...extra, ...(f.department ? { department: f.department } : {}), ...('category' in f ? { category: f.category } : {}) } },
             {
               $facet: {
                 sizes: [{ $unwind: '$sizes' }, { $group: { _id: '$sizes', n: { $sum: 1 } } }, { $sort: { _id: 1 } }],
@@ -271,7 +296,7 @@ export class CatalogService {
         .populate('seller', 'storeName slug')
         .lean(),
       this.looks
-        .find({ products: p._id, active: true })
+        .find({ products: p._id, ...(await this.publicLooks()) })
         .limit(3)
         .populate({ path: 'products', match: PUBLIC_PRODUCT, select: 'title slug effectivePrice price onSale colors.images colors.hex colors.name seller', populate: { path: 'seller', select: 'storeName slug' } })
         .lean(),
@@ -283,7 +308,11 @@ export class CatalogService {
   }
 
   /* ── seller product writes ── */
-  async upsertProduct(userId: string, dto: z.infer<typeof ProductDto>, id?: string) {
+  upsertProduct(userId: string, dto: z.infer<typeof ProductDto>, id?: string) {
+    return this.retrying(() => this.writeProduct(userId, dto, id));
+  }
+
+  private async writeProduct(userId: string, dto: z.infer<typeof ProductDto>, id?: string) {
     const seller = await this.sellerOf(userId, false);
     const cat = await this.categories.findOne({ _id: dto.category, active: true }).lean<any>();
     if (!cat) throw new BadRequestException('Invalid category');
@@ -329,14 +358,24 @@ export class CatalogService {
 
     let p: any;
     if (id) {
-      p = await this.products.findOne({ _id: id, seller: seller._id });
+      p = await this.products.findOne({ _id: id, seller: seller._id, ...NOT_DELETED });
       if (!p) throw new NotFoundException();
+      for (const [i, v] of dto.variants.entries()) {
+        const current = v.key && p.variants.id(v.key);
+        if (current) variants[i].stock = newStock(current.stock, v);
+      }
       const contentChanged =
         JSON.stringify([p.title, p.description, p.colors.map((c: any) => c.images), String(p.category)]) !==
         JSON.stringify([dto.title, dto.description, dto.colors.map((c) => c.images), dto.category]);
       p.set(fields);
-      if (!dto.submit) p.status = 'DRAFT';
-      else if (p.status === 'DRAFT' || p.status === 'REJECTED' || (contentChanged && p.status === 'LIVE' && moderation === 'ALL')) p.status = moderation === 'ALL' ? 'PENDING' : 'LIVE';
+      if (p.status === 'HIDDEN') {
+        // Saving never publishes a hidden product. If its content changed, showing it again needs a review.
+        if (contentChanged && p.statusReason !== 'ADMIN' && moderation === 'ALL') p.statusReason = 'REVIEW';
+      } else if (!dto.submit) p.status = 'DRAFT';
+      else if (p.status === 'DRAFT' || p.status === 'REJECTED' || (contentChanged && p.status === 'LIVE' && moderation === 'ALL')) {
+        p.status = moderation === 'ALL' ? 'PENDING' : 'LIVE';
+        p.statusReason = undefined;
+      }
     } else {
       p = new this.products({
         ...fields,
@@ -371,7 +410,7 @@ export class PublicCatalogController {
   @Get('products/by-ids')
   async byIds(@Query('ids') ids = '') {
     const list = ids.split(',').filter((x) => /^[a-f\d]{24}$/i.test(x)).slice(0, 100);
-    const ps = await this.c.products.find({ _id: { $in: list } }).populate('seller', 'storeName slug').lean<any[]>();
+    const ps = await this.c.products.find({ _id: { $in: list }, ...PUBLIC_PRODUCT }).populate('seller', 'storeName slug').lean<any[]>();
     return ps.map((p) => ({ ...p, variants: p.variants.map((v: any) => ({ ...v, ...variantPricing(p, v) })), searchText: undefined }));
   }
 
@@ -399,7 +438,7 @@ export class PublicCatalogController {
   @Get('looks')
   async looks(@Query() q: any) {
     const { limit, skip } = paginate(q, 24);
-    const filter: any = { active: true };
+    const filter: any = await this.c.publicLooks();
     if (q.featured === 'true') filter.featured = true;
     return this.c.looks.find(filter).sort({ featured: -1, createdAt: -1 }).skip(skip).limit(limit).populate('seller', 'storeName slug').lean();
   }
@@ -407,7 +446,7 @@ export class PublicCatalogController {
   @Get('looks/:id')
   async look(@Param('id') id: string) {
     const l = await this.c.looks
-      .findOne({ _id: id, active: true })
+      .findOne({ $and: [{ _id: id }, await this.c.publicLooks()] })
       .populate('seller', 'storeName slug')
       .populate({ path: 'products', match: PUBLIC_PRODUCT, select: 'title slug effectivePrice price onSale colors variants discount seller', populate: { path: 'seller', select: 'storeName slug' } })
       .lean<any>();
@@ -447,7 +486,16 @@ export class SellerAccountController {
   async update(@CurrentUser() u: AuthUser, @Body(new Zod(StoreDto)) b: z.infer<typeof StoreDto>) {
     const s = await this.c.sellerOf(u.id);
     s.set(b);
+    const renamed = s.isModified('storeName');
     await s.save();
+    if (renamed) {
+      // Products are searchable by their brand's name.
+      const ids = await this.c.products.distinct('_id', { seller: s._id });
+      for (const id of ids) {
+        const p = await this.c.refresh(await this.c.products.findById(id).lean<any>());
+        await this.c.products.updateOne({ _id: id }, { searchText: p.searchText });
+      }
+    }
     return s;
   }
 }
@@ -462,7 +510,7 @@ export class SellerCatalogController {
   async products(@CurrentUser() u: AuthUser, @Query() q: any) {
     const s = await this.c.sellerOf(u.id);
     const { page, limit, skip } = paginate(q, 100);
-    const f: any = { seller: s._id };
+    const f: any = { seller: s._id, ...NOT_DELETED };
     if (q.status) f.status = q.status;
     if (q.q) f.searchText = { $regex: escapeRegex(normalizeSearch(q.q)) };
     const [items, total] = await Promise.all([
@@ -475,7 +523,7 @@ export class SellerCatalogController {
   @Get('products/:id')
   async product(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     const s = await this.c.sellerOf(u.id);
-    const p = await this.c.products.findOne({ _id: id, seller: s._id }).select('-searchText').lean();
+    const p = await this.c.products.findOne({ _id: id, seller: s._id, ...NOT_DELETED }).select('-searchText').lean();
     if (!p) throw new NotFoundException();
     return p;
   }
@@ -494,25 +542,27 @@ export class SellerCatalogController {
   @Patch('products/:id/stock')
   async stock(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new Zod(StockDto)) b: z.infer<typeof StockDto>) {
     const s = await this.c.sellerOf(u.id);
-    const p = await this.c.products.findOne({ _id: id, seller: s._id });
-    if (!p) throw new NotFoundException();
-    if (b.price) p.price = b.price;
-    for (const v of b.variants) {
-      const pv = p.variants.id(v.id);
-      if (pv) {
-        pv.stock = v.stock;
-        if (v.price !== undefined) pv.price = v.price ?? undefined;
+    return this.c.retrying(async () => {
+      const p = await this.c.products.findOne({ _id: id, seller: s._id, ...NOT_DELETED });
+      if (!p) throw new NotFoundException();
+      if (b.price) p.price = b.price;
+      for (const v of b.variants) {
+        const pv = p.variants.id(v.id);
+        if (pv) {
+          pv.stock = newStock(pv.stock, v);
+          if (v.price !== undefined) pv.price = v.price ?? undefined;
+        }
       }
-    }
-    await this.c.refresh(p);
-    await p.save();
-    return p;
+      await this.c.refresh(p);
+      await p.save();
+      return p;
+    });
   }
 
   @Put('products/:id/discount')
   async discount(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new Zod(DiscountDto)) b: z.infer<typeof DiscountDto>) {
     const s = await this.c.sellerOf(u.id);
-    const p = await this.c.products.findOne({ _id: id, seller: s._id });
+    const p = await this.c.products.findOne({ _id: id, seller: s._id, ...NOT_DELETED });
     if (!p) throw new NotFoundException();
     if (b.type === 'PERCENT' && (!b.value || b.value <= 0 || b.value >= 100)) throw new BadRequestException('Percent must be between 1 and 99');
     if (b.type === 'FIXED_PRICE' && (!b.value || b.value >= p.price)) throw new BadRequestException('Sale price must be lower than the price');
@@ -526,11 +576,13 @@ export class SellerCatalogController {
   @Patch('products/:id/visibility')
   async visibility(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new Zod(z.object({ hidden: z.boolean() }))) b: { hidden: boolean }) {
     const s = await this.c.sellerOf(u.id);
-    const p = await this.c.products.findOne({ _id: id, seller: s._id });
+    const p = await this.c.products.findOne({ _id: id, seller: s._id, ...NOT_DELETED });
     if (!p) throw new NotFoundException();
     if (b.hidden && p.status === 'LIVE') p.status = 'HIDDEN';
-    else if (!b.hidden && p.status === 'HIDDEN' && p.statusReason !== 'ADMIN') p.status = 'LIVE';
-    else throw new BadRequestException('Cannot change visibility in the current status');
+    else if (!b.hidden && p.status === 'HIDDEN' && p.statusReason !== 'ADMIN') {
+      p.status = p.statusReason === 'REVIEW' ? 'PENDING' : 'LIVE';
+      p.statusReason = undefined;
+    } else throw new BadRequestException('Cannot change visibility in the current status');
     await p.save();
     return p;
   }
@@ -559,14 +611,16 @@ export class SellerCatalogController {
   @Put('size-guides/:id')
   async updateGuide(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new Zod(SizeGuideDto)) b: z.infer<typeof SizeGuideDto>) {
     const s = await this.c.sellerOf(u.id);
-    return this.c.sizeGuides.findOneAndUpdate({ _id: id, seller: s._id }, b, { new: true });
+    const guide = await this.c.sizeGuides.findOneAndUpdate({ _id: id, seller: s._id }, b, { returnDocument: 'after' });
+    if (!guide) throw new NotFoundException();
+    return guide;
   }
 
   @Delete('size-guides/:id')
   async deleteGuide(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     const s = await this.c.sellerOf(u.id);
     await this.c.sizeGuides.deleteOne({ _id: id, seller: s._id });
-    await this.c.products.updateMany({ sizeGuide: id }, { $unset: { sizeGuide: 1 } });
+    await this.c.products.updateMany({ sizeGuide: id, seller: s._id }, { $unset: { sizeGuide: 1 } });
     return { ok: true };
   }
 
@@ -590,7 +644,9 @@ export class SellerCatalogController {
     const s = await this.c.sellerOf(u.id);
     const n = await this.c.products.countDocuments({ _id: { $in: b.products }, seller: s._id });
     if (n !== b.products.length) throw new BadRequestException('Looks can only include your own products');
-    return this.c.looks.findOneAndUpdate({ _id: id, seller: s._id }, b, { new: true });
+    const look = await this.c.looks.findOneAndUpdate({ _id: id, seller: s._id }, b, { returnDocument: 'after' });
+    if (!look) throw new NotFoundException();
+    return look;
   }
 
   @Delete('looks/:id')
@@ -621,7 +677,7 @@ export class AdminCatalogController {
   async seller(@Param('id') id: string) {
     const s = await this.c.sellers.findById(id).populate('user', 'name email phone').lean<any>();
     if (!s) throw new NotFoundException();
-    const productCount = await this.c.products.countDocuments({ seller: id });
+    const productCount = await this.c.products.countDocuments({ seller: id, ...NOT_DELETED });
     return { ...s, productCount };
   }
 
@@ -636,6 +692,7 @@ export class AdminCatalogController {
     if (!s) throw new NotFoundException();
     const map: Record<string, string> = { approve: 'APPROVED', reject: 'REJECTED', suspend: 'SUSPENDED', reactivate: 'APPROVED' };
     if (action === 'commission') {
+      if (b.commissionRate === undefined) throw new BadRequestException('Enter a commission rate');
       s.commissionRate = b.commissionRate ?? undefined;
       await s.save();
       return s;
@@ -655,11 +712,10 @@ export class AdminCatalogController {
       REJECTED: { en: 'Your seller application was not approved', ar: 'لم تتم الموافقة على طلبك كبائع' },
       SUSPENDED: { en: 'Your store has been suspended', ar: 'تم إيقاف متجرك' },
     };
-    const reason = b.reason ? `<br><br>${b.reason}` : '';
     await this.c.notify.notify(s.user, 'SELLER_STATUS', titles[status], status === 'APPROVED' ? '/seller' : '/sell', {
       body: {
-        en: status === 'APPROVED' ? 'You can now add products from your seller dashboard.' : `Reason:${reason}`,
-        ar: status === 'APPROVED' ? 'يمكنك الآن إضافة منتجاتك من لوحة البائع.' : `السبب:${reason}`,
+        en: status === 'APPROVED' ? 'You can now add products from your seller dashboard.' : `Reason: ${b.reason}`,
+        ar: status === 'APPROVED' ? 'يمكنك الآن إضافة منتجاتك من لوحة البائع.' : `السبب: ${b.reason}`,
       },
     });
     return s;
@@ -669,7 +725,7 @@ export class AdminCatalogController {
   @Get('products')
   async products(@Query() q: any) {
     const { page, limit, skip } = paginate(q, 100);
-    const f: any = {};
+    const f: any = { ...NOT_DELETED };
     if (q.status) f.status = q.status;
     if (q.seller) f.seller = q.seller;
     if (q.q) f.searchText = { $regex: escapeRegex(normalizeSearch(q.q)) };
@@ -683,14 +739,18 @@ export class AdminCatalogController {
   @AdminPerm('products')
   @Post('products/:id/:action')
   async productAction(@Param('id') id: string, @Param('action') action: string, @Body(new Zod(StatusDto)) b: z.infer<typeof StatusDto>) {
-    const p = await this.c.products.findById(id);
+    const p = await this.c.products.findOne({ _id: id, ...NOT_DELETED });
     if (!p) throw new NotFoundException();
     const seller = await this.c.sellers.findById(p.seller).lean<any>();
+    // Approving or rejecting is for products sent for review; drafts are still the seller's to finish.
+    if ((action === 'approve' || action === 'reject') && !['PENDING', 'REJECTED', 'LIVE'].includes(p.status)) throw new BadRequestException(`Cannot ${action} a product that is ${p.status}`);
+    if (action === 'approve' && p.status === 'LIVE') throw new BadRequestException('This product is already live');
+    if (action === 'unhide' && p.status !== 'HIDDEN') throw new BadRequestException('This product is not hidden');
     if (action === 'approve') {
+      if (!p.publishedAt) await this.c.sellers.updateOne({ _id: p.seller }, { $inc: { approvedProductsCount: 1 } });
       p.status = 'LIVE';
       p.statusReason = undefined;
       p.publishedAt = p.publishedAt ?? new Date();
-      await this.c.sellers.updateOne({ _id: p.seller }, { $inc: { approvedProductsCount: 1 } });
     } else if (action === 'reject') {
       if (!b.reason) throw new BadRequestException('A reason is required');
       p.status = 'REJECTED';
@@ -726,20 +786,24 @@ export class AdminCatalogController {
   @AdminPerm('catalog')
   @Post('categories')
   async createCategory(@Body(new Zod(CategoryDto)) b: z.infer<typeof CategoryDto>) {
+    if (b.parent && !(await this.c.categories.exists({ _id: b.parent }))) throw new BadRequestException('Unknown parent category');
     return this.c.categories.create({ ...b, slug: b.slug ? slugify(b.slug) : await this.c.uniqueSlug(this.c.categories, b.name.en || b.name.ar) });
   }
 
   @AdminPerm('catalog')
   @Put('categories/:id')
   async updateCategory(@Param('id') id: string, @Body(new Zod(CategoryDto)) b: z.infer<typeof CategoryDto>) {
-    if (b.parent === id) throw new BadRequestException('A category cannot be its own parent');
-    return this.c.categories.findByIdAndUpdate(id, { ...b, slug: b.slug ? slugify(b.slug) : undefined }, { new: true, omitUndefined: true });
+    if (b.parent && !(await this.c.categories.exists({ _id: b.parent }))) throw new BadRequestException('Unknown parent category');
+    if (b.parent && (await this.c.descendantIds(id)).some((x) => String(x) === b.parent)) throw new BadRequestException('A category cannot be inside itself or one of its sub-categories');
+    const c = await this.c.categories.findByIdAndUpdate(id, { ...b, slug: b.slug ? slugify(b.slug) : undefined }, { returnDocument: 'after', omitUndefined: true });
+    if (!c) throw new NotFoundException();
+    return c;
   }
 
   @AdminPerm('catalog')
   @Delete('categories/:id')
   async deleteCategory(@Param('id') id: string) {
-    if (await this.c.products.exists({ category: id })) throw new BadRequestException('Category has products — deactivate it instead');
+    if (await this.c.products.exists({ category: id, ...NOT_DELETED })) throw new BadRequestException('Category has products — deactivate it instead');
     if (await this.c.categories.exists({ parent: id })) throw new BadRequestException('Category has sub-categories');
     await this.c.categories.deleteOne({ _id: id });
     return { ok: true };
@@ -753,8 +817,10 @@ export class AdminCatalogController {
 
   @AdminPerm('content')
   @Patch('looks/:id')
-  feature(@Param('id') id: string, @Body(new Zod(z.object({ featured: z.boolean().optional(), active: z.boolean().optional() }))) b: any) {
-    return this.c.looks.findByIdAndUpdate(id, b, { new: true });
+  async feature(@Param('id') id: string, @Body(new Zod(z.object({ featured: z.boolean().optional(), active: z.boolean().optional() }))) b: any) {
+    const look = await this.c.looks.findByIdAndUpdate(id, b, { returnDocument: 'after' });
+    if (!look) throw new NotFoundException();
+    return look;
   }
 }
 

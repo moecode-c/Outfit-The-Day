@@ -13,7 +13,7 @@ const DEPTS = ['WOMEN', 'MEN', 'KIDS', 'UNISEX'];
 const uid = () => 'c' + Math.random().toString(36).slice(2, 9);
 
 type Color = { key: string; name: { en: string; ar: string }; hex: string; family: string; images: string[] };
-type Variant = { key?: string; colorKey: string; size: string; sku: string; stock: number; price: string };
+type Variant = { key?: string; colorKey: string; size: string; sku: string; stock: number; prevStock?: number; price: string };
 type L2 = { en: string; ar: string };
 type Form = { category: string; department: string; title: L2; description: L2; material: L2; care: L2; price: string; sizeGuide: string; specs: any[]; colors: Color[]; variants: Variant[] };
 
@@ -32,7 +32,7 @@ function fromProduct(p: any): Form {
     material: p.material ?? { en: '', ar: '' }, care: p.care ?? { en: '', ar: '' }, price: egpInput(p.price), sizeGuide: p.sizeGuide ? String(p.sizeGuide) : '',
     specs: p.specs ?? [],
     colors: p.colors.map((c: any) => ({ key: String(c._id), name: c.name, hex: c.hex || '#000000', family: c.family || 'black', images: c.images })),
-    variants: p.variants.map((v: any) => ({ key: String(v._id), colorKey: String(v.color), size: v.size, sku: v.sku ?? '', stock: v.stock, price: egpInput(v.price) })),
+    variants: p.variants.map((v: any) => ({ key: String(v._id), colorKey: String(v.color), size: v.size, sku: v.sku ?? '', stock: v.stock, prevStock: v.stock, price: egpInput(v.price) })),
   };
 }
 
@@ -64,10 +64,11 @@ export function ProductEditor({ product, onSaved }: { product?: any; onSaved?: (
         specs: f.specs.filter((s: any) => s.label?.en || s.label?.ar),
         price: fromEgp(f.price) ?? 0, sizeGuide: f.sizeGuide || null,
         colors: f.colors,
-        variants: f.variants.map((v) => ({ key: v.key, colorKey: v.colorKey, size: v.size, sku: v.sku, stock: Number(v.stock) || 0, price: fromEgp(v.price) })),
+        variants: f.variants.map((v) => ({ key: v.key, colorKey: v.colorKey, size: v.size, sku: v.sku, stock: Number(v.stock) || 0, prevStock: v.prevStock, price: fromEgp(v.price) })),
         submit,
       };
       const p = product ? await put(`/seller/products/${product._id}`, body) : await post('/seller/products', body);
+      setF(fromProduct(p)); // the next save compares with the stock this one left
       toast(tc('done'));
       if (!product) router.replace(`/seller/products/${p._id}`);
       else onSaved?.();
@@ -195,7 +196,8 @@ export function DiscountPanel({ product, onSaved }: { product: any; onSaved: () 
   const t = useTranslations('seller');
   const tc = useTranslations('common');
   const d = product.discount ?? {};
-  const toLocal = (x?: string) => (x ? new Date(x).toISOString().slice(0, 16) : '');
+  // datetime-local shows and returns the seller's own clock, not UTC.
+  const toLocal = (x?: string) => (x ? new Date(+new Date(x) - new Date(x).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '');
   const [f, setF] = useState({ type: d.type ?? '', value: d.type === 'FIXED_PRICE' ? egpInput(d.value) : d.value ?? '', startsAt: toLocal(d.startsAt), endsAt: toLocal(d.endsAt) });
   const { busy, error, run } = useAction();
   return (

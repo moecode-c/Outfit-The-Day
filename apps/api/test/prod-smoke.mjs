@@ -8,6 +8,7 @@
 //    - allow CORS only for WEB_ORIGIN
 //    - set Secure + HttpOnly auth cookies
 //    - keep rate limiting ON even when THROTTLE_DISABLED=true
+//    - count shoppers forwarded by the web app separately, and ignore forged addresses
 //
 // PROD_MONGODB_URI must not contain "localhost"/"127.0.0.1" (production rejects those); in CI a
 // hosts entry maps "otd-mongo" to the local MongoDB service. The database must be seeded.
@@ -21,6 +22,7 @@ if (!MONGO) throw new Error('PROD_MONGODB_URI is not set');
 const PORT = process.env.PROD_PORT ?? '4291';
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const ORIGIN = 'https://otd.example';
+const PROXY_SECRET = randomBytes(32).toString('hex');
 
 /** Env with nothing inherited from the CI job that could weaken the test. */
 function env(extra) {
@@ -70,7 +72,7 @@ test('refuses to boot production with a weak configuration', async () => {
   clearTimeout(timer);
   assert.notEqual(code, 0, 'API must exit with an error');
   assert.match(proc.output(), /Invalid production configuration/);
-  for (const msg of ['localhost', 'JWT_ACCESS_SECRET', 'must be different', 'WEB_ORIGIN', 'R2_BUCKET']) {
+  for (const msg of ['localhost', 'JWT_ACCESS_SECRET', 'must be different', 'WEB_ORIGIN', 'R2_BUCKET', 'PROXY_SECRET']) {
     assert.ok(proc.output().includes(msg), `error output mentions ${msg}`);
   }
 });
@@ -81,6 +83,7 @@ test('boots with a valid production configuration', async (t) => {
     JWT_ACCESS_SECRET: randomBytes(32).toString('hex'),
     JWT_REFRESH_SECRET: randomBytes(32).toString('hex'),
     WEB_ORIGIN: ORIGIN,
+    PROXY_SECRET,
     ALLOW_DISK_UPLOADS: 'true',
     UPLOAD_DIR: './uploads-prod-smoke',
     THROTTLE_DISABLED: 'true', // must be ignored in production
@@ -110,8 +113,8 @@ test('boots with a valid production configuration', async (t) => {
   const csrfCookie = csrfRes.headers.getSetCookie().find((c) => c.startsWith('otd_csrf='));
   const { token } = await csrfRes.json();
   const headers = { 'content-type': 'application/json', 'x-csrf-token': token, cookie: csrfCookie.split(';')[0] };
-  const login = (password) =>
-    fetch(`${BASE}/auth/login`, { method: 'POST', headers, body: JSON.stringify({ identifier: 'customer@otd.test', password }) });
+  const login = (password, extra = {}) =>
+    fetch(`${BASE}/auth/login`, { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify({ identifier: 'customer@otd.test', password }) });
 
   await t.test('CSRF cookie is Secure', () => {
     assert.match(csrfCookie, /;\s*Secure/i);
@@ -133,5 +136,25 @@ test('boots with a valid production configuration', async (t) => {
     const statuses = [];
     for (let i = 0; i < 12; i++) statuses.push((await login('wrong-password')).status);
     assert.ok(statuses.includes(429), `expected a 429 among ${statuses.join(',')}`);
+  });
+
+  const shopper = (ip, secret = PROXY_SECRET) => ({ 'x-otd-proxy-secret': secret, 'x-otd-client-ip': ip });
+
+  await t.test('one shopper hitting the limit does not lock out the others', async () => {
+    for (let i = 0; i < 12; i++) await login('wrong-password', shopper('203.0.113.7'));
+    assert.equal((await login('Customer123!', shopper('203.0.113.7'))).status, 429);
+    assert.equal((await login('Customer123!', shopper('203.0.113.8'))).status, 200);
+  });
+
+  await t.test('a forged address without the secret is ignored', async () => {
+    for (const extra of [shopper('203.0.113.9', 'x'.repeat(64)), { 'x-otd-client-ip': '203.0.113.10' }]) {
+      assert.equal((await login('Customer123!', extra)).status, 429);
+    }
+  });
+
+  await t.test('pages rendered by the web app are not rate limited', async () => {
+    const hits = (h) => Promise.all(Array.from({ length: 320 }, () => fetch(`${BASE}/categories`, { headers: h }).then((r) => r.status)));
+    assert.ok((await hits({ 'x-otd-proxy-secret': PROXY_SECRET })).every((s) => s === 200));
+    assert.ok((await hits({})).includes(429), 'everyone else is');
   });
 });

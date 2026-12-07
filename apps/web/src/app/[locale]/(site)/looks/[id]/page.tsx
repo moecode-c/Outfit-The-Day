@@ -7,6 +7,7 @@ import { Link } from '@/i18n/routing';
 import { tx } from '@/lib/format';
 import { alternates } from '@/lib/seo';
 import { sapi } from '@/lib/server';
+import { Img } from '@/components/Img';
 
 type P = Promise<{ locale: string; id: string }>;
 
@@ -19,14 +20,13 @@ export async function generateMetadata({ params }: { params: P }): Promise<Metad
 export default async function LookPage({ params }: { params: P }) {
   const { locale, id } = await params;
   setRequestLocale(locale);
-  const l = await sapi<any>(`/looks/${id}`, { revalidate: 30 });
+  const l = await sapi<any>(`/looks/${id}`, { revalidate: 30, required: true });
   if (!l) notFound();
   return (
     <div className="grid gap-10 px-4 pt-8 md:px-10 lg:grid-cols-2 lg:gap-16">
       <div className="lg:sticky lg:top-28 lg:self-start">
         <div className="aspect-[4/5] overflow-hidden bg-wash">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={l.cover} alt="" className="h-full w-full object-cover" />
+          <Img src={l.cover} sizes="(min-width: 1024px) 50vw, 100vw" loading="eager" fetchPriority="high" className="h-full w-full object-cover" />
         </div>
       </div>
       <div>

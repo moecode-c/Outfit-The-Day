@@ -12,11 +12,12 @@ type Source = { products: Entry[]; brands: Entry[]; categories: Entry[]; looks: 
 const abs = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, SITE_URL + v]));
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const src = await sapi<Source>('/content/sitemap', { revalidate });
+  const src = await sapi<Source>('/content/sitemap', { revalidate, required: true });
   const out: MetadataRoute.Sitemap = [];
 
   // One <url> per locale, each listing every language version (hreflang).
-  const add = (path: string, opts: { lastModified?: string; changeFrequency?: 'daily' | 'weekly' | 'monthly'; priority?: number } = {}) => {
+  const add = (rawPath: string, opts: { lastModified?: string; changeFrequency?: 'daily' | 'weekly' | 'monthly'; priority?: number } = {}) => {
+    const path = encodeURI(rawPath); // slugs can be Arabic
     const alternates = { languages: abs(languages(path)) };
     for (const l of routing.locales) out.push({ url: SITE_URL + localePath(l, path), alternates, ...opts });
   };

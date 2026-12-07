@@ -23,6 +23,7 @@ export default function AdminFinance() {
   const reload = () => { ov.reload(); inv.reload(); };
   if (ov.loading && !ov.data) return <Loading />;
   const d = ov.data;
+  if (!d) return <ErrorText error={ov.error} />;
 
   return (
     <>

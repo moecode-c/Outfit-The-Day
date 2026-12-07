@@ -5,6 +5,7 @@ import { Link } from '@/i18n/routing';
 import { tx } from '@/lib/format';
 import { alternates } from '@/lib/seo';
 import { sapi } from '@/lib/server';
+import { Img } from '@/components/Img';
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
@@ -16,7 +17,7 @@ export default async function BrandsPage({ params }: { params: Promise<{ locale:
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations('nav');
-  const brands = (await sapi<any[]>('/brands', { revalidate: 60 })) ?? [];
+  const brands = (await sapi<any[]>('/brands', { revalidate: 60, required: true })) ?? [];
   const groups: Record<string, any[]> = {};
   for (const b of brands) {
     const k = (tx(b.storeName, locale)[0] ?? '#').toUpperCase();
@@ -29,8 +30,7 @@ export default async function BrandsPage({ params }: { params: Promise<{ locale:
         {brands.slice(0, 3).map((b) => (
           <Link key={b._id} href={`/brands/${b.slug}`} className="group block">
             <div className="relative aspect-[4/5] overflow-hidden bg-wash">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {b.banner && <img src={b.banner} alt="" className="h-full w-full object-cover transition-transform duration-[1500ms] group-hover:scale-105" />}
+              <Img src={b.banner} sizes="(min-width: 768px) 33vw, 100vw" loading="eager" className="h-full w-full object-cover transition-transform duration-[1500ms] group-hover:scale-105" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
               <p className="absolute bottom-6 start-6 font-display text-4xl text-white">{tx(b.storeName, locale)}</p>
             </div>

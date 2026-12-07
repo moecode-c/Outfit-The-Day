@@ -22,7 +22,7 @@ export async function login(page: Page, who: Who) {
   expect(r.status(), `login ${who}`).toBe(200);
 }
 
-export async function api<T = any>(req: APIRequestContext, method: 'GET' | 'POST' | 'PUT', path: string, data?: unknown): Promise<T> {
+export async function api<T = any>(req: APIRequestContext, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, data?: unknown): Promise<T> {
   const r = await req.fetch('/api' + path, { method, data, headers: method === 'GET' ? {} : await csrf(req) });
   expect(r.status(), `${method} ${path}: ${await r.text().catch(() => '')}`).toBeLessThan(300);
   return r.json();

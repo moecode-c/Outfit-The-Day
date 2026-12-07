@@ -5,6 +5,8 @@ import { Link } from '@/i18n/routing';
 import { cx, tx } from '@/lib/format';
 import { useBag } from '@/lib/store';
 import { Button, Price, toast } from '../ui';
+import { Img } from '@/components/Img';
+import { sortSizes } from './ProductView';
 
 /** Shop every piece of a look: pick a size per item, add each to the bag. */
 export function LookShop({ products }: { products: any[] }) {
@@ -22,14 +24,13 @@ function LookItem({ p }: { p: any }) {
   const [colorId, setColorId] = useState(p.colors[0]?._id);
   const [variantId, setVariantId] = useState<string | null>(null);
   const color = p.colors.find((c: any) => c._id === colorId);
-  const variants = p.variants.filter((v: any) => v.color === colorId);
+  const variants = p.variants.filter((v: any) => v.color === colorId).sort((a: any, b: any) => sortSizes(a.size, b.size));
   const v = variants.find((x: any) => x._id === variantId) ?? (variants.length === 1 ? variants[0] : null);
   const shown = v ?? variants[0];
   return (
     <div className="flex gap-5 py-6">
       <Link href={`/p/${p.slug}`} className="w-28 shrink-0 bg-wash">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={color?.images?.[0]} alt="" className="aspect-[3/4] w-full object-cover" />
+        <Img src={color?.images?.[0]} width={400} className="aspect-[3/4] w-full object-cover" />
       </Link>
       <div className="flex-1 space-y-3">
         <div className="flex justify-between gap-4">
@@ -41,7 +42,7 @@ function LookItem({ p }: { p: any }) {
         </div>
         <div className="flex gap-2">
           {p.colors.map((c: any) => (
-            <button key={c._id} onClick={() => { setColorId(c._id); setVariantId(null); }} className={cx('h-6 w-6 rounded-full border p-0.5', c._id === colorId ? 'border-ink' : 'border-transparent')}>
+            <button key={c._id} title={tx(c.name, locale)} aria-label={tx(c.name, locale)} aria-pressed={c._id === colorId} onClick={() => { setColorId(c._id); setVariantId(null); }} className={cx('h-6 w-6 rounded-full border p-0.5', c._id === colorId ? 'border-ink' : 'border-transparent')}>
               <span className="block h-full w-full rounded-full border border-line" style={{ background: c.hex }} />
             </button>
           ))}
@@ -54,7 +55,7 @@ function LookItem({ p }: { p: any }) {
               </button>
             ))}
           <Button size="sm" className="ms-auto" disabled={!v || v.stock <= 0} onClick={() => { bag.add({ product: p._id, variant: v._id, qty: 1 }); toast(t('added')); }}>
-            {v ? t('addToBag') : t('selectSize')}
+            {variants.every((x: any) => x.stock <= 0) ? t('soldOut') : v ? t('addToBag') : t('selectSize')}
           </Button>
         </div>
       </div>

@@ -5,6 +5,8 @@ import { Link, useRouter } from '@/i18n/routing';
 import { api } from '@/lib/api';
 import { cx, firstImage, secondImage, tx } from '@/lib/format';
 import { useAuth, useWish } from '@/lib/store';
+import { HoverImg } from '../HoverImg';
+import { Img } from '../Img';
 import { Loading, Modal, Price, toast } from '../ui';
 import { ProductView } from './ProductView';
 
@@ -40,6 +42,7 @@ export function Heart({ productId, className }: { productId: string; className?:
 export function ProductCard({ p, priority }: { p: any; priority?: boolean }) {
   const t = useTranslations('product');
   const locale = useLocale();
+  const router = useRouter();
   const [qv, setQv] = useState(false);
   const [detail, setDetail] = useState<any>(null);
   const img1 = firstImage(p);
@@ -49,19 +52,23 @@ export function ProductCard({ p, priority }: { p: any; priority?: boolean }) {
   const openQv = async (e: React.MouseEvent) => {
     e.preventDefault();
     setQv(true);
-    if (!detail) setDetail(await api(`/products/${p.slug}`).catch(() => null));
+    try {
+      if (!detail) setDetail(await api(`/products/${p.slug}`));
+    } catch {
+      setQv(false);
+      router.push(`/p/${p.slug}`); // no longer available, or no connection: the product page says so
+    }
   };
 
   return (
     <>
       <Link href={`/p/${p.slug}`} className="group block">
         <div className="relative aspect-[3/4] overflow-hidden bg-wash">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {img1 && <img src={img1} alt={tx(p.title, locale)} loading={priority ? 'eager' : 'lazy'} className="absolute inset-0 h-full w-full object-cover transition-transform duration-[1400ms] ease-out group-hover:scale-[1.04]" />}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {img2 && <img src={img2} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-700 group-hover:opacity-100" />}
+          <Img src={img1} alt={tx(p.title, locale)} sizes="(min-width: 1024px) 25vw, 50vw" loading={priority ? 'eager' : 'lazy'} className="absolute inset-0 h-full w-full object-cover transition-transform duration-[1400ms] ease-out group-hover:scale-[1.04]" />
+          {/* Second photo only downloads when a mouse hovers the card. */}
+          <HoverImg src={img2} sizes="(min-width: 1024px) 25vw, 50vw" className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-700" />
           <div className="absolute inset-x-0 top-0 flex items-start justify-between p-2">
-            <span>{pct > 0 && <span className="label bg-canvas px-2 py-1 text-[10px]">−{pct}%</span>}{p.totalStock === 0 && <span className="label bg-canvas px-2 py-1 text-[10px]">{t('soldOut')}</span>}</span>
+            <span>{pct > 0 && <span dir="ltr" className="label bg-canvas px-2 py-1 text-[10px]">−{pct}%</span>}{p.totalStock === 0 && <span className="label bg-canvas px-2 py-1 text-[10px]">{t('soldOut')}</span>}</span>
             <Heart productId={p._id} className="bg-canvas/0" />
           </div>
           <button onClick={openQv} className="label absolute inset-x-3 bottom-3 translate-y-3 bg-canvas/95 py-3 opacity-0 backdrop-blur transition-all duration-500 group-hover:translate-y-0 group-hover:opacity-100 max-md:hidden">

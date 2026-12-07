@@ -12,10 +12,12 @@ import { date, money } from '@/lib/format';
 export default function SellerFinance() {
   const t = useTranslations('seller');
   const tc = useTranslations('common');
+  const to = useTranslations('orders');
   const locale = useLocale();
-  const { data: d, loading, reload } = useLoad<any>(() => api('/seller/finance'), []);
+  const { data: d, loading, reload, error: loadError } = useLoad<any>(() => api('/seller/finance'), []);
   const [tab, setTab] = useState<'invoices' | 'statement' | 'payments'>('invoices');
   const [paying, setPaying] = useState(false);
+  if (loadError && !d) return <ErrorText error={loadError} />;
   if (loading && !d) return <Loading />;
   if (!d) return null;
   const owed = d.balance > 0;
@@ -69,7 +71,7 @@ export default function SellerFinance() {
           </Table>
         )}
         {tab === 'payments' && (
-          <Table head={[tc('date'), t('amount'), 'Ref', tc('status')]} empty={!d.payments.length}>
+          <Table head={[tc('date'), t('amount'), to('referenceNo'), tc('status')]} empty={!d.payments.length}>
             {d.payments.map((p: any) => (
               <tr key={p._id}>
                 <td className="text-muted">{date(p.createdAt, locale)}</td>
@@ -89,6 +91,7 @@ export default function SellerFinance() {
 function PayModal({ d, onClose, onDone }: { d: any; onClose: () => void; onDone: () => void }) {
   const t = useTranslations('seller');
   const tc = useTranslations('common');
+  const to = useTranslations('orders');
   const locale = useLocale();
   const open = d.invoices.filter((i: any) => ['DUE', 'OVERDUE'].includes(i.status));
   const [invoice, setInvoice] = useState(open[0]?._id ?? '');
@@ -110,8 +113,8 @@ function PayModal({ d, onClose, onDone }: { d: any; onClose: () => void; onDone:
           </Field>
         )}
         <Field label={t('amount')}><Input type="number" min={1} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-        <Field label="Screenshot"><FileInput value={file} onChange={setFile} accept="image/jpeg,image/png,image/webp" /></Field>
-        <Field label="Reference"><Input value={ref} onChange={(e) => setRef(e.target.value)} dir="ltr" /></Field>
+        <Field label={to('uploadProof')}><FileInput value={file} onChange={setFile} accept="image/jpeg,image/png,image/webp" /></Field>
+        <Field label={to('referenceNo')}><Input value={ref} onChange={(e) => setRef(e.target.value)} dir="ltr" /></Field>
         <ErrorText error={error} />
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>

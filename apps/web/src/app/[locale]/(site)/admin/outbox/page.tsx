@@ -20,10 +20,10 @@ export default function Outbox() {
         <ul className="divide-y divide-line border-y border-line">
           {data.map((m) => (
             <li key={m._id}>
-              <button className="flex w-full items-center gap-4 py-4 text-start text-sm hover:bg-wash" onClick={() => setOpen(m)}>
+              <button className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 py-4 md:flex-nowrap text-start text-sm hover:bg-wash" onClick={() => setOpen(m)}>
                 <span className="w-40 shrink-0 text-muted">{date(m.createdAt, locale, true)}</span>
-                <span className="w-56 shrink-0 truncate">{m.to}</span>
-                <span className="flex-1 truncate">{m.subject}</span>
+                <span className="min-w-0 flex-1 truncate md:w-56 md:flex-none">{m.to}</span>
+                <span className="w-full truncate md:w-auto md:flex-1">{m.subject}</span>
                 {m.sent ? <Badge tone="solid">sent</Badge> : m.error ? <Badge tone="danger">error</Badge> : <Badge tone="muted">stored</Badge>}
               </button>
             </li>

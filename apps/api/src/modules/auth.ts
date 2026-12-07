@@ -22,6 +22,7 @@ import type { Request, Response } from 'express';
 import { Model } from 'mongoose';
 import { z } from 'zod';
 import { ACCESS_COOKIE, AuthUser, CurrentUser, Public, REFRESH_COOKIE } from '../common/auth';
+import { isDuplicateKey } from '../common/errors';
 import { addHours, Zod, zEgPhone } from '../common/util';
 import { emailLayout, NotifyService } from './notify';
 
@@ -97,15 +98,20 @@ export class AuthService {
     const exists = await this.users.findOne({ $or: [{ email: dto.email.toLowerCase() }, { phone: dto.phone }] }).lean();
     if (exists) throw new ConflictException('Email or phone already registered');
     const verifyRaw = randomBytes(24).toString('hex');
-    const user = await this.users.create({
-      name: dto.name,
-      email: dto.email,
-      phone: dto.phone,
-      locale: dto.locale,
-      passwordHash: await argon2.hash(dto.password),
-      verifyToken: sha(verifyRaw),
-      verifySentAt: new Date(),
-    });
+    const user = await this.users
+      .create({
+        name: dto.name,
+        email: dto.email,
+        phone: dto.phone,
+        locale: dto.locale,
+        passwordHash: await argon2.hash(dto.password),
+        verifyToken: sha(verifyRaw),
+        verifySentAt: new Date(),
+      })
+      .catch((e: unknown) => {
+        // Registered by another request since the check above.
+        throw isDuplicateKey(e) ? new ConflictException('Email or phone already registered') : e;
+      });
     await this.sendVerify(user, verifyRaw);
     return this.issue(user, res);
   }
@@ -221,7 +227,7 @@ export class AuthService {
       { resetToken: sha(token), resetExpires: { $gt: new Date() } },
       // Emptying refreshHashes signs the account out everywhere.
       { $set: { passwordHash, passwordChangedAt: new Date(), refreshHashes: [] }, $unset: { resetToken: 1, resetExpires: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!u) throw new BadRequestException('This link is invalid or has expired. Request a new one.');
     // The link arrived by email, so the address is proven.

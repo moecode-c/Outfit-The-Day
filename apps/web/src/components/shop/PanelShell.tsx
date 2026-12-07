@@ -34,7 +34,7 @@ export function PanelShell({
   if (loading || !ok) return <div className="px-10"><Loading /></div>;
 
   return (
-    <div className="grid min-h-[70vh] lg:grid-cols-[240px_1fr]">
+    <div className="grid min-h-[70vh] grid-cols-1 content-start lg:grid-cols-[240px_minmax(0,1fr)] lg:content-stretch">
       <aside className="no-print border-line lg:border-e">
         <div className="sticky top-24 px-4 py-8 md:px-10 lg:px-8">
           <div className="font-display text-3xl">{title}</div>

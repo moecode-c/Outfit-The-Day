@@ -5,13 +5,16 @@ import { Link } from '@/i18n/routing';
 import { post } from '@/lib/api';
 import { money, tx } from '@/lib/format';
 import { useBag } from '@/lib/store';
-import { Button, Drawer, Empty, Price, Spinner } from '../ui';
+import { Button, Drawer, Empty, ErrorText, Price, Spinner } from '../ui';
+import { Img } from '@/components/Img';
 
 export function usePricedBag(extra: { couponCode?: string; governorate?: string } = {}) {
   const bag = useBag();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const key = JSON.stringify([bag.items, extra]);
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([bag.items, extra, attempt]);
   useEffect(() => {
     if (!bag.items.length) {
       setData(null);
@@ -19,32 +22,39 @@ export function usePricedBag(extra: { couponCode?: string; governorate?: string 
     }
     let live = true;
     setLoading(true);
+    setError(null);
     post('/cart/price', { items: bag.items, ...extra })
-      .then((d) => live && setData(d))
-      .catch(() => {})
+      .then((d) => {
+        if (!live) return;
+        setData(d);
+        // A deleted product is in no group, so it could never be shown or removed by hand.
+        const priced = new Set(d.groups.flatMap((g: any) => g.items.map((l: any) => l.variant)));
+        for (const i of bag.items) if (!priced.has(i.variant)) bag.remove(i.variant);
+      })
+      .catch((e) => live && setError(e))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  return { data, loading };
+  return { data, loading, error, reload: () => setAttempt((n) => n + 1) };
 }
 
 export function BagLine({ l, compact }: { l: any; compact?: boolean }) {
   const t = useTranslations('bag');
   const locale = useLocale();
   const bag = useBag();
+  const qty = l.issue === 'LOW_STOCK' ? Math.min(l.qty, l.stock) : l.qty; // what will be ordered
   return (
     <div className="flex gap-4 py-5">
       <Link href={`/p/${l.slug}`} className="block w-20 shrink-0 bg-wash md:w-24">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {l.image && <img src={l.image} alt="" className="aspect-[3/4] w-full object-cover" />}
+        <Img src={l.image} width={400} className="aspect-[3/4] w-full object-cover" />
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex justify-between gap-3">
           <Link href={`/p/${l.slug}`} className="truncate text-sm">{tx(l.title, locale)}</Link>
-          <Price price={l.price * (l.issue === 'LOW_STOCK' ? Math.min(l.qty, l.stock) : l.qty)} original={l.onSale ? l.original * l.qty : undefined} className="text-sm whitespace-nowrap" />
+          <Price price={l.price * qty} original={l.onSale ? l.original * qty : undefined} className="text-sm whitespace-nowrap" />
         </div>
         <p className="mt-1 text-xs text-muted">{tx(l.colorName, locale)} · {l.size}</p>
         {l.issue && (
@@ -71,7 +81,7 @@ export function BagDrawer() {
   const t = useTranslations('bag');
   const locale = useLocale();
   const bag = useBag();
-  const { data, loading } = usePricedBag();
+  const { data, loading, error } = usePricedBag();
   return (
     <Drawer open={bag.open} onClose={() => bag.setOpen(false)} title={`${t('title')} · ${t('items', { n: bag.count })}`}>
       {!bag.items.length ? (
@@ -83,6 +93,7 @@ export function BagDrawer() {
         <div className="flex min-h-full flex-col">
           <div className="flex-1 px-6">
             {loading && !data && <div className="py-10"><Spinner /></div>}
+            {!!error && <div className="py-6"><ErrorText error={error} /></div>}
             {data?.groups.map((g: any) => (
               <div key={g.seller._id} className="border-b border-line py-4">
                 <p className="label text-muted">{t('fromBrand', { brand: tx(g.seller.storeName, locale) })}</p>

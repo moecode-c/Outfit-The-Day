@@ -8,6 +8,7 @@ import { Button, Check, Empty, ErrorText, Field, FileInput, Loading, Modal, Reas
 import { Link } from '@/i18n/routing';
 import { api, post } from '@/lib/api';
 import { date, tx } from '@/lib/format';
+import { Img } from '@/components/Img';
 
 export default function SellerReturns() {
   const t = useTranslations('seller');
@@ -44,8 +45,7 @@ export default function SellerReturns() {
                 <div className="mt-4 flex flex-wrap gap-4">
                   {items.map((i: any, k: number) => (
                     <div key={k} className="flex items-center gap-3 text-sm">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {i.image && <img src={i.image} alt="" className="h-14 w-10 object-cover" />}
+                      {i.image && <Img src={i.image} width={400} className="h-14 w-10 object-cover" />}
                       <span>{tx(i.title, locale)} · {i.size} ×{i.qty}</span>
                     </div>
                   ))}
@@ -53,8 +53,7 @@ export default function SellerReturns() {
                 {!!r.photos?.length && (
                   <div className="mt-4 flex gap-2">
                     {r.photos.map((p: string) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <a key={p} href={p} target="_blank" rel="noreferrer"><img src={p} alt="" className="h-20 w-20 border border-line object-cover" /></a>
+                      <a key={p} href={p} target="_blank" rel="noreferrer"><Img src={p} width={400} className="h-20 w-20 border border-line object-cover" /></a>
                     ))}
                   </div>
                 )}

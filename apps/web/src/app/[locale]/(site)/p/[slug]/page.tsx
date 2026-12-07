@@ -9,6 +9,7 @@ import { Link } from '@/i18n/routing';
 import { date, firstImage, tx } from '@/lib/format';
 import { alternates } from '@/lib/seo';
 import { sapi } from '@/lib/server';
+import { Img } from '@/components/Img';
 
 type P = Promise<{ locale: string; slug: string }>;
 
@@ -25,7 +26,7 @@ export default async function ProductPage({ params }: { params: P }) {
   setRequestLocale(locale);
   const t = await getTranslations('product');
   // Auth-forwarded fetch so sellers/admins can preview pending products.
-  const [p, config] = await Promise.all([sapi<any>(`/products/${slug}`, { auth: true }), sapi<any>('/content/config', { revalidate: 60 })]);
+  const [p, config] = await Promise.all([sapi<any>(`/products/${slug}`, { auth: true, required: true }), sapi<any>('/content/config', { revalidate: 60 })]);
   if (!p) notFound();
 
   const jsonLd = {
@@ -41,7 +42,8 @@ export default async function ProductPage({ params }: { params: P }) {
 
   return (
     <div className="px-4 pt-8 md:px-10">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      {/* "<" is escaped: product text comes from brands and must not be able to close the script tag. */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
       {p.status !== 'LIVE' && <p className="mb-6 border border-ink bg-wash px-4 py-3 text-sm">{t('preview', { status: p.status })}</p>}
       <nav className="label mb-8 flex gap-2 text-muted">
         <Link href="/">OTD</Link>/<Link href={`/c/${p.category?.slug}`}>{tx(p.category?.name, locale)}</Link>
@@ -56,8 +58,7 @@ export default async function ProductPage({ params }: { params: P }) {
             <div key={l._id} className="grid gap-8 lg:grid-cols-[1fr_2fr]">
               <Link href={`/looks/${l._id}`} className="group block">
                 <div className="aspect-[4/5] overflow-hidden bg-wash">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={l.cover} alt="" className="h-full w-full object-cover transition-transform duration-[1500ms] group-hover:scale-105" />
+                  <Img src={l.cover} sizes="(min-width: 1024px) 33vw, 100vw" className="h-full w-full object-cover transition-transform duration-[1500ms] group-hover:scale-105" />
                 </div>
                 <p className="mt-4 font-display text-2xl">{tx(l.title, locale)}</p>
               </Link>

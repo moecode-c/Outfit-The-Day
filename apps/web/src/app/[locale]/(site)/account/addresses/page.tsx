@@ -3,12 +3,13 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { AddressForm, AddressText } from '@/components/shop/AddressForm';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Badge, Button, Empty, Loading, Modal, toast, useLoad } from '@/components/ui';
+import { Badge, Button, Empty, Loading, Modal, toast, useAttempt, useLoad } from '@/components/ui';
 import { api, del, put } from '@/lib/api';
 
 export default function AddressesPage() {
   const t = useTranslations('account');
   const tc = useTranslations('common');
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<any[]>(() => api('/account/addresses'), []);
   const [editing, setEditing] = useState<any>(null);
 
@@ -33,7 +34,7 @@ export default function AddressesPage() {
               <div className="mt-6 flex flex-wrap gap-4">
                 <button className="label underline underline-offset-4" onClick={() => setEditing(a)}>{tc('edit')}</button>
                 {!a.isDefault && <button className="label underline underline-offset-4" onClick={() => makeDefault(a)}>{t('makeDefault')}</button>}
-                <button className="label text-muted underline underline-offset-4" onClick={async () => { if (confirm(tc('delete') + '?')) { await del(`/account/addresses/${a._id}`); reload(); } }}>{tc('delete')}</button>
+                <button className="label text-muted underline underline-offset-4" onClick={() => confirm(tc('delete') + '?') && attempt(async () => { await del(`/account/addresses/${a._id}`); reload(); })}>{tc('delete')}</button>
               </div>
             </div>
           ))}

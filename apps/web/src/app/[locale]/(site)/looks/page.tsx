@@ -17,7 +17,7 @@ export default async function LooksPage({ params }: { params: Promise<{ locale: 
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations('home');
-  const looks = (await sapi<any[]>('/looks?limit=24', { revalidate: 60 })) ?? [];
+  const looks = (await sapi<any[]>('/looks?limit=24', { revalidate: 60, required: true })) ?? [];
   return (
     <div className="px-4 pt-14 md:px-10">
       <Reveal>

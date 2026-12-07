@@ -126,3 +126,45 @@ describe('checkout', () => {
     await c.post(`/orders/sub/${sub._id}/cancel`, { reason: 'Test cleanup' });
   });
 });
+
+describe('order emails', () => {
+  /** Places an order for one item from Kemet Studio; returns the buyer, the seller and the sub-order. */
+  async function place(paymentMethod) {
+    const c = await shopperWithAddress();
+    const { number } = await c.ok('POST', '/orders', { items: [{ product: B.p._id, variant: B.v._id, qty: 1 }], addressId: c.addressId, paymentMethod });
+    const sub = (await c.ok('GET', '/orders/' + number)).subOrders[0];
+    return { c, sub, kemet: await as('kemet') };
+  }
+  const emailsTo = async (c, subject) => (await (await as('admin')).ok('GET', '/admin/outbox')).filter((m) => m.to === c.email && m.subject.includes(subject));
+
+  it('emails the customer once when a COD order is confirmed and once when it is delivered', async () => {
+    const { c, sub, kemet } = await place('COD');
+    const confirmed = `Your order ${sub.number} is confirmed`;
+    const delivered = `Your order ${sub.number} is delivered`;
+    const move = (status, extra) => kemet.ok('POST', `/seller/orders/${sub._id}/status`, { status, ...extra });
+    assert.equal((await emailsTo(c, confirmed)).length, 0);
+
+    await move('CONFIRMED');
+    const mails = await emailsTo(c, confirmed);
+    assert.equal(mails.length, 1);
+    assert.match(mails[0].html, /will be prepared for shipping/);
+    assert.ok(mails[0].html.includes(`/en/account/orders/${sub.number.split('-')[0]}`), 'links to the order');
+
+    await move('SHIPPED', { courier: 'Bosta', trackingNo: '123' });
+    assert.equal((await emailsTo(c, delivered)).length, 0);
+    await move('DELIVERED');
+    assert.equal((await emailsTo(c, delivered)).length, 1);
+    assert.equal((await emailsTo(c, confirmed)).length, 1);
+  });
+
+  it('emails the customer once when an InstaPay payment is confirmed', async () => {
+    const { c, sub, kemet } = await place('INSTAPAY');
+    const proof = (await c.upload('private')).data;
+    await c.ok('POST', `/orders/sub/${sub._id}/proof`, { file: proof.url, referenceNo: 'REF' + Date.now() });
+    await kemet.ok('POST', `/seller/orders/${sub._id}/payment/confirm`);
+    const mails = await emailsTo(c, `Payment confirmed for ${sub.number}`);
+    assert.equal(mails.length, 1);
+    assert.match(mails[0].html, /Your order is confirmed/);
+    await c.ok('POST', `/orders/sub/${sub._id}/cancel`, { reason: 'Test cleanup' });
+  });
+});

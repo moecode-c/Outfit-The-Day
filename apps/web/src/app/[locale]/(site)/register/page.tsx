@@ -37,7 +37,7 @@ function RegisterPageInner() {
         <Field label={t('password')} hint={t('passwordHint')}><Input required minLength={8} type="password" value={f.password} onChange={set('password')} autoComplete="new-password" /></Field>
         <ErrorText error={error} />
         <Button size="lg" className="w-full" loading={busy}>{t('register')}</Button>
-        <p className="text-sm text-muted">{t('haveAccount')} <Link href="/login" className="text-ink underline underline-offset-4">{t('signIn')}</Link></p>
+        <p className="text-sm text-muted">{t('haveAccount')} <Link href={`/login${next ? `?next=${encodeURIComponent(next)}` : ''}`} className="text-ink underline underline-offset-4">{t('signIn')}</Link></p>
       </form>
     </AuthShell>
   );

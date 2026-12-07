@@ -37,11 +37,39 @@ const csrfHeaders = async (method = 'GET', force = false): Promise<Record<string
 };
 
 let refreshing: Promise<boolean> | null = null;
-const refresh = () =>
-  (refreshing ??= csrfHeaders('POST')
+const requestRefresh = () =>
+  csrfHeaders('POST')
     .then((headers) => fetch('/api/auth/refresh', { method: 'POST', credentials: 'include', headers }))
-    .then((r) => r.ok)
-    .finally(() => setTimeout(() => (refreshing = null), 0)));
+    .then((r) => {
+      if (r.status === 401) rememberSession(false); // really signed out, not just an API that is restarting
+      return r.ok;
+    })
+    .catch(() => false);
+/**
+ * Renew the session. Refresh tokens work once, so tabs take turns: a tab that waited sends the cookie
+ * the previous one just received, instead of a used one (which would sign the shopper out).
+ */
+const inTurn = async (): Promise<boolean> => (navigator.locks ? navigator.locks.request('otd-refresh', requestRefresh) : requestRefresh());
+const refresh = () => (refreshing ??= inTurn().finally(() => setTimeout(() => (refreshing = null), 0)));
+
+/** Remembers that this browser was signed in, so guests do not ask for a session renewal on every page. */
+const SIGNED_IN = 'otd-signed-in';
+export const rememberSession = (on: boolean) => {
+  try {
+    if (on) localStorage.setItem(SIGNED_IN, '1');
+    else localStorage.removeItem(SIGNED_IN);
+  } catch {}
+};
+const maybeSignedIn = () => {
+  try {
+    return localStorage.getItem(SIGNED_IN) !== null;
+  } catch {
+    return true;
+  }
+};
+
+/** On these a 401 is the answer (wrong password, dead link), not an expired session. */
+const NO_REFRESH = /^\/auth\/(login|register|refresh|logout|csrf|forgot|reset|verify)\b/;
 
 /** Browser → Next (same origin) → API. Retries once after refreshing an expired access token. */
 export async function api<T = any>(path: string, init: RequestInit & { json?: any } = {}, retried = false, csrfRetried = false): Promise<T> {
@@ -52,7 +80,7 @@ export async function api<T = any>(path: string, init: RequestInit & { json?: an
     headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...(await csrfHeaders(rest.method, csrfRetried)), ...rest.headers },
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   });
-  if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
+  if (res.status === 401 && !retried && !NO_REFRESH.test(path) && (path !== '/auth/me' || maybeSignedIn())) {
     if (await refresh()) return api(path, init, true, csrfRetried);
   }
   const text = await res.text();
