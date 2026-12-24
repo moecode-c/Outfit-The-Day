@@ -7,7 +7,7 @@ import { Reveal } from '@/components/Reveal';
 import { Stars } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { date, firstImage, tx } from '@/lib/format';
-import { alternates } from '@/lib/seo';
+import { alternates, SITE_URL } from '@/lib/seo';
 import { sapi } from '@/lib/server';
 import { Img } from '@/components/Img';
 
@@ -33,7 +33,8 @@ export default async function ProductPage({ params }: { params: P }) {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: tx(p.title, locale),
-    image: p.colors.flatMap((c: any) => c.images).slice(0, 6),
+    // Search engines need full addresses; uploads are stored as /uploads/…
+    image: p.colors.flatMap((c: any) => c.images).slice(0, 6).map((src: string) => new URL(src, SITE_URL).href),
     description: tx(p.description, locale),
     brand: { '@type': 'Brand', name: tx(p.seller?.storeName, locale) },
     offers: { '@type': 'AggregateOffer', priceCurrency: 'EGP', lowPrice: p.effectivePrice / 100, availability: p.totalStock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
@@ -46,7 +47,7 @@ export default async function ProductPage({ params }: { params: P }) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
       {p.status !== 'LIVE' && <p className="mb-6 border border-ink bg-wash px-4 py-3 text-sm">{t('preview', { status: p.status })}</p>}
       <nav className="label mb-8 flex gap-2 text-muted">
-        <Link href="/">OTD</Link>/<Link href={`/c/${p.category?.slug}`}>{tx(p.category?.name, locale)}</Link>
+        <Link href="/">OTD</Link>{p.category && <>/<Link href={`/c/${p.category.slug}`}>{tx(p.category.name, locale)}</Link></>}
       </nav>
       <ProductView p={p} returnDays={config?.returnWindowDays ?? 14} />
 

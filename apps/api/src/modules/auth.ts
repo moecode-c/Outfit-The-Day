@@ -28,7 +28,7 @@ import { emailLayout, NotifyService } from './notify';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** How long a password reset link works, and the minimum gap between two reset emails to one account. */
+/** How long a password reset link works, and the minimum gap between two reset (or two verification) emails to one account. */
 export const RESET_TTL_MINUTES = 60;
 export const RESET_COOLDOWN_SECONDS = 60;
 const zToken = z.string().regex(/^[a-f0-9]{48}$/, 'Invalid link');
@@ -37,7 +37,7 @@ const zPassword = z.string().min(8).max(100);
 export const MAX_SESSIONS = 10;
 
 const RegisterDto = z.object({
-  name: z.string().min(2).max(80),
+  name: z.string().trim().min(2).max(80),
   email: z.string().email(),
   phone: zEgPhone,
   password: zPassword,
@@ -169,6 +169,8 @@ export class AuthService {
   async resendVerify(userId: string) {
     const u = await this.users.findById(userId);
     if (!u || u.emailVerifiedAt) return { ok: true };
+    // The link just sent still works; a new one would only fill someone's inbox.
+    if (u.verifySentAt && Date.now() - new Date(u.verifySentAt).getTime() < RESET_COOLDOWN_SECONDS * 1000) return { ok: true };
     const raw = randomBytes(24).toString('hex');
     u.verifyToken = sha(raw);
     u.verifySentAt = new Date();
@@ -333,6 +335,7 @@ export class AuthController {
     return this.auth.verify(b.token);
   }
 
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('resend-verify')
   resend(@CurrentUser() u: AuthUser) {
     return this.auth.resendVerify(u.id);
@@ -363,6 +366,7 @@ export class AuthController {
     return this.auth.reset(b.token, b.password);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(200)
   @Post('change-password')
   change(

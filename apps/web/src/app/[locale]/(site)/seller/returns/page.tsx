@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Tabs } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
 import { ReturnStatus } from '@/components/shop/Status';
-import { Button, Check, Empty, ErrorText, Field, FileInput, Loading, Modal, ReasonDialog, useAction, useLoad } from '@/components/ui';
+import { Button, Check, Empty, ErrorText, Field, FileInput, Loading, Modal, ReasonDialog, useAction, useLoad, useUploading } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { api, post } from '@/lib/api';
 import { date, tx } from '@/lib/format';
@@ -93,10 +93,11 @@ function ReceiveModal({ onClose, onSubmit, busy }: { onClose: () => void; onSubm
 function RefundModal({ onClose, onSubmit, busy }: { onClose: () => void; onSubmit: (proof: string) => void; busy: boolean }) {
   const t = useTranslations('seller');
   const [proof, setProof] = useState('');
+  const uploading = useUploading();
   return (
     <Modal open onClose={onClose} title={t('markRefunded')}>
       <Field label={t('refundProof')}><FileInput value={proof} onChange={setProof} /></Field>
-      <Button className="mt-6" loading={busy} onClick={() => onSubmit(proof)}>{t('markRefunded')}</Button>
+      <Button className="mt-6" loading={busy} disabled={uploading} onClick={() => onSubmit(proof)}>{t('markRefunded')}</Button>
     </Modal>
   );
 }

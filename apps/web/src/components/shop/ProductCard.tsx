@@ -1,13 +1,13 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Link, useRouter } from '@/i18n/routing';
+import { Link, usePathname, useRouter } from '@/i18n/routing';
 import { api } from '@/lib/api';
 import { cx, firstImage, secondImage, tx } from '@/lib/format';
 import { useAuth, useWish } from '@/lib/store';
 import { HoverImg } from '../HoverImg';
 import { Img } from '../Img';
-import { Loading, Modal, Price, toast } from '../ui';
+import { Loading, Modal, Price, toast, useAttempt } from '../ui';
 import { ProductView } from './ProductView';
 
 export function Heart({ productId, className }: { productId: string; className?: string }) {
@@ -15,20 +15,22 @@ export function Heart({ productId, className }: { productId: string; className?:
   const { me } = useAuth();
   const wish = useWish();
   const router = useRouter();
+  const pathname = usePathname();
+  const attempt = useAttempt();
   const on = wish.ids.has(productId);
   return (
     <button
       type="button"
       aria-label={on ? t('wishlistRemove') : t('wishlistAdd')}
-      onClick={async (e) => {
+      onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
         if (!me) {
           toast(t('signInWishlist'));
-          router.push('/login');
+          router.push(`/login?next=${encodeURIComponent(pathname)}`);
           return;
         }
-        await wish.toggle(productId);
+        attempt(() => wish.toggle(productId));
       }}
       className={cx('grid h-9 w-9 place-items-center transition-transform hover:scale-110', className)}
     >

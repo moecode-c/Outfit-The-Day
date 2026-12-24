@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { egpInput, fromEgp, Section } from '@/components/panel';
 import { useGovernorates } from '@/components/shop/AddressForm';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Button, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Select, toast, useAction, useLoad } from '@/components/ui';
+import { Button, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Select, toast, useAction, useLoad, useUploading } from '@/components/ui';
 import { api, patch } from '@/lib/api';
 import { tx } from '@/lib/format';
 import { useAuth } from '@/lib/store';
@@ -19,6 +19,7 @@ export default function StoreSettings() {
   const { data: s, loading, error: loadError } = useLoad<any>(() => api('/sellers/me'), []);
   const [f, setF] = useState<any>(null);
   const { busy, error, run } = useAction();
+  const uploading = useUploading();
 
   useEffect(() => {
     if (!s) return;
@@ -60,8 +61,8 @@ export default function StoreSettings() {
         <div className="space-y-6">
           <I18nInput label={t('storeName')} value={f.storeName} onChange={(storeName) => set({ storeName })} required />
           <div className="grid gap-6 sm:grid-cols-2">
-            <Field label={t('logo')}><ImagesInput value={f.logo} onChange={(logo) => set({ logo })} max={1} /></Field>
-            <Field label={t('banner')}><ImagesInput value={f.banner} onChange={(banner) => set({ banner })} max={1} /></Field>
+            <Field group label={t('logo')}><ImagesInput value={f.logo} onChange={(logo) => set({ logo })} max={1} /></Field>
+            <Field group label={t('banner')}><ImagesInput value={f.banner} onChange={(banner) => set({ banner })} max={1} /></Field>
           </div>
           <I18nInput label={t('description')} value={f.description} onChange={(description) => set({ description })} textarea />
           <I18nInput label={t('returnPolicy')} value={f.returnPolicy} onChange={(returnPolicy) => set({ returnPolicy })} textarea />
@@ -95,7 +96,7 @@ export default function StoreSettings() {
         </Section>
 
         <ErrorText error={error} />
-        <Button className="mt-10" loading={busy}>{tc('save')}</Button>
+        <Button className="mt-10" loading={busy} disabled={uploading}>{tc('save')}</Button>
       </form>
     </>
   );

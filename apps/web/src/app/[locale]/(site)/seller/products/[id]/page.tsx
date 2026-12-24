@@ -34,7 +34,8 @@ export default function EditProduct() {
         {tx(p.title, locale) || t('editProduct')}
       </PageTitle>
       <ErrorText error={vis.error} />
-      <ProductEditor key={p.updatedAt} product={p} onSaved={reload} />
+      {/* Not keyed by updatedAt: saving the discount or hiding the product would throw away unsaved edits. */}
+      <ProductEditor key={p._id} product={p} onSaved={reload} />
       <div className="max-w-4xl"><DiscountPanel key={'d' + p.updatedAt} product={p} onSaved={reload} /></div>
     </>
   );

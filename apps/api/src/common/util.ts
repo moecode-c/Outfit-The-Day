@@ -19,6 +19,10 @@ export class Zod<T extends ZodTypeAny> implements PipeTransform {
 /** Photo or logo: one of our uploads, an asset of the web app, or an https link. */
 export const zImage = z.string().max(1000).regex(/^(\/(uploads|logos)\/[\w./-]+|https:\/\/[^\s"'<>]+)$/, 'Invalid image');
 export const zI18n = z.object({ en: z.string().max(5000).default(''), ar: z.string().max(5000).default('') });
+/** A name shown to shoppers: at least one language must have real text. */
+export const zName = zI18n.refine((v) => Boolean(v.en.trim() || v.ar.trim()), 'A name is required');
+/** The text in `locale`, falling back to the other language. */
+export const inLocale = (v: { en?: string; ar?: string } | null | undefined, locale: 'en' | 'ar'): string => (locale === 'ar' ? v?.ar || v?.en : v?.en || v?.ar) || '';
 export const zId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 /** Egyptian mobile: 010/011/012/015 + 8 digits, optional +20 / 0020. */
 export const zEgPhone = z
@@ -64,6 +68,9 @@ export function paginate(q: { page?: any; limit?: any }, max = 60) {
 }
 
 export const egp = (piasters: number) => `EGP ${(piasters / 100).toLocaleString('en-EG', { maximumFractionDigits: 2 })}`;
+/** A calendar day in Egypt, written out for an email in the reader's language. */
+export const longDay = (d: Date, locale: 'en' | 'ar') =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Cairo' }).format(d);
 export const addDays = (d: Date, days: number) => new Date(d.getTime() + days * 86_400_000);
 /** Calendar day in Egypt (YYYY-MM-DD), whatever time zone the server runs in. */
 export const cairoDay = (d: Date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);

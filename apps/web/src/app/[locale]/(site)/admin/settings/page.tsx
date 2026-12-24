@@ -14,7 +14,7 @@ export default function AdminSettings() {
   const tc = useTranslations('common');
   const locale = useLocale();
   const { data, loading, error: loadError } = useLoad<any>(() => api('/admin/settings'), []);
-  const cats = useLoad<any[]>(() => api('/admin/categories'), []);
+  const cats = useLoad<any[]>(() => api('/categories'), []); // public list: a settings-only admin may not read /admin/categories
   const [f, setF] = useState<any>(null);
   const { busy, error, run } = useAction();
 

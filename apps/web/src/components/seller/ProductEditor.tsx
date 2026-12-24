@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { egpInput, fromEgp, Section } from '@/components/panel';
 import { ProductStatus } from '@/components/shop/Status';
-import { Button, ErrorText, Field, I18nInput, ImagesInput, Input, Notice, Select, toast, useAction, useLoad } from '@/components/ui';
+import { Button, ErrorText, Field, I18nInput, ImagesInput, Input, Notice, Select, toast, useAction, useLoad, useUploading } from '@/components/ui';
 import { useRouter } from '@/i18n/routing';
 import { api, post, put } from '@/lib/api';
 import { tx } from '@/lib/format';
@@ -46,6 +46,7 @@ export function ProductEditor({ product, onSaved }: { product?: any; onSaved?: (
   const [f, setF] = useState<Form>(() => fromProduct(product));
   const [sizesText, setSizesText] = useState('XS, S, M, L, XL');
   const { busy, error, run } = useAction();
+  const uploading = useUploading();
   const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }));
 
   const setColor = (i: number, patch: Partial<Color>) => set({ colors: f.colors.map((c, k) => (k === i ? { ...c, ...patch } : c)) });
@@ -138,7 +139,7 @@ export function ProductEditor({ product, onSaved }: { product?: any; onSaved?: (
                   <button className="label mb-3 text-muted underline" onClick={() => set({ colors: f.colors.filter((_, k) => k !== i), variants: f.variants.filter((v) => v.colorKey !== c.key) })}>{tc('remove')}</button>
                 )}
               </div>
-              <div className="mt-5"><Field label={t('photos')}><ImagesInput value={c.images} onChange={(images) => setColor(i, { images })} /></Field></div>
+              <div className="mt-5"><Field group label={t('photos')}><ImagesInput value={c.images} onChange={(images) => setColor(i, { images })} /></Field></div>
 
               <div className="mt-6">
                 <p className="label mb-3">{t('variants')}</p>
@@ -183,8 +184,9 @@ export function ProductEditor({ product, onSaved }: { product?: any; onSaved?: (
       <div className="sticky bottom-0 z-10 -mx-4 mt-12 flex flex-wrap items-center gap-3 border-t border-line bg-canvas/95 px-4 py-4 backdrop-blur md:-mx-10 md:px-10">
         <ErrorText error={error} />
         <div className="ms-auto flex gap-3">
-          <Button variant="outline" loading={busy} onClick={() => save(false)}>{t('saveDraft')}</Button>
-          <Button loading={busy} onClick={() => save(true)}>{product && product.status === 'LIVE' ? t('saveChanges') : t('submitReview')}</Button>
+          {/* On a live product this would take it off sale; on a hidden one it does nothing. */}
+          {!['LIVE', 'HIDDEN'].includes(product?.status) && <Button variant="outline" loading={busy} disabled={uploading} onClick={() => save(false)}>{t('saveDraft')}</Button>}
+          <Button loading={busy} disabled={uploading} onClick={() => save(true)}>{['LIVE', 'HIDDEN'].includes(product?.status) ? t('saveChanges') : t('submitReview')}</Button>
         </div>
       </div>
     </div>

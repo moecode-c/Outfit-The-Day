@@ -339,6 +339,7 @@
     }
   },
   "returns": {
+    "proof": "Refund proof",
     "title": "Request a return",
     "reason": "Reason",
     "reasons": {
@@ -518,6 +519,12 @@
       "RETURN_REVERSAL": "Return adjustment",
       "PAYMENT": "Payment",
       "ADJUSTMENT": "Adjustment"
+    },
+    "sellerStatus": {
+      "PENDING": "Pending",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "SUSPENDED": "Suspended"
     },
     "invoiceStatus": {
       "DUE": "Due",

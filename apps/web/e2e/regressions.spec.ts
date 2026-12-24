@@ -131,7 +131,7 @@ test.describe('bag', () => {
     await page.getByPlaceholder('كود الخصم').fill('NOPE');
     await page.getByPlaceholder('كود الخصم').press('Enter');
     await expect(page.getByText('كود الخصم غير صحيح.')).toBeVisible();
-    await page.getByRole('button', { name: 'إزالة' }).click();
+    await page.getByRole('button', { name: 'إزالة' }).first().click(); // the product; the second one removes the coupon
     await expect(page.getByText('حقيبتك فارغة.')).toBeVisible();
   });
 

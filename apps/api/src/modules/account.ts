@@ -7,17 +7,17 @@ import { Zod, zEgPhone, zId } from '../common/util';
 
 const AddressDto = z.object({
   label: z.string().max(40).optional(),
-  fullName: z.string().min(2).max(80),
+  fullName: z.string().trim().min(2).max(80),
   phone: zEgPhone,
   governorate: zId,
-  city: z.string().min(1).max(80),
+  city: z.string().trim().min(1).max(80),
   area: z.string().max(80).default(''),
-  street: z.string().min(1).max(160),
+  street: z.string().trim().min(1).max(160),
   building: z.string().max(80).default(''),
   notes: z.string().max(300).default(''),
   isDefault: z.boolean().default(false),
 });
-const ProfileDto = z.object({ name: z.string().min(2).max(80).optional(), phone: zEgPhone.optional(), locale: z.enum(['en', 'ar']).optional() });
+const ProfileDto = z.object({ name: z.string().trim().min(2).max(80).optional(), phone: zEgPhone.optional(), locale: z.enum(['en', 'ar']).optional() });
 const CartDto = z.object({ items: z.array(z.object({ product: zId, variant: zId, qty: z.number().int().min(1).max(20) })).max(100) });
 
 @Controller('account')

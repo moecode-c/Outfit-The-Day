@@ -5,7 +5,7 @@ import { Suspense, useState } from 'react';
 import { AddressText } from '@/components/shop/AddressForm';
 import { PageTitle } from '@/components/shop/PanelShell';
 import { OrderStatus, PayStatus, Progress, ReturnStatus } from '@/components/shop/Status';
-import { Button, ErrorText, Field, FileInput, Input, Loading, Modal, Notice, ReasonDialog, Select, Stars, Textarea, toast, useAction, useLoad } from '@/components/ui';
+import { Button, ErrorText, Field, FileInput, Input, Loading, Modal, Notice, ReasonDialog, Select, Stars, Textarea, toast, useAction, useLoad, useUploading } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { api, post } from '@/lib/api';
 import { date, money, tx } from '@/lib/format';
@@ -175,7 +175,7 @@ function ReturnCard({ r, reload }: { r: any; reload: () => void }) {
       <p className="mt-2 text-muted">{r.returnShippingPaidBy === 'SELLER' ? tr('shippingSeller') : tr('shippingCustomer')}</p>
       {r.rejectReason && <p className="mt-2">{tr('reason')}: {r.rejectReason}</p>}
       {r.refundAmount > 0 && <p className="mt-2">{tr('refund')}: {money(r.refundAmount, locale)}</p>}
-      {r.refundProof && <a className="mt-2 inline-block underline" href={r.refundProof} target="_blank" rel="noreferrer">↗ proof</a>}
+      {r.refundProof && <a className="mt-2 inline-block underline" href={r.refundProof} target="_blank" rel="noreferrer">↗ {tr('proof')}</a>}
       {r.adminNote && <p className="mt-2 italic">OTD: {r.adminNote}</p>}
       {r.disputed ? <p className="label mt-3">{tr('disputed')}</p> : ['REJECTED', 'REFUNDED'].includes(r.status) && (
         <button className="label mt-3 underline underline-offset-4" onClick={() => setOpen(true)}>{tr('dispute')}</button>
@@ -196,6 +196,7 @@ function ReturnModal({ s, onClose, onDone }: { s: any; onClose: () => void; onDo
   const [details, setDetails] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const { busy, error, run } = useAction();
+  const uploading = useUploading();
   const items = Object.entries(qty).filter(([, q]) => q > 0).map(([item, q]) => ({ item, qty: q }));
   return (
     <Modal open onClose={onClose} title={tr('title')}>
@@ -216,11 +217,11 @@ function ReturnModal({ s, onClose, onDone }: { s: any; onClose: () => void; onDo
         </Field>
         <p className="text-xs text-muted">{['FAULTY', 'WRONG_ITEM'].includes(reason) ? tr('shippingSeller') : tr('shippingCustomer')} {tr('rule')}</p>
         <Field label={tr('details')}><Textarea value={details} onChange={(e) => setDetails(e.target.value)} /></Field>
-        <Field label={tr('photos')}><PrivatePhotos value={photos} onChange={setPhotos} /></Field>
+        <Field group label={tr('photos')}><PrivatePhotos value={photos} onChange={setPhotos} /></Field>
         <ErrorText error={error} />
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>
-          <Button loading={busy} disabled={!items.length} onClick={() => run(async () => { await post('/returns', { subOrder: s._id, items, reason, details, photos }); onDone(); })}>{tr('submit')}</Button>
+          <Button loading={busy} disabled={uploading || !items.length} onClick={() => run(async () => { await post('/returns', { subOrder: s._id, items, reason, details, photos }); onDone(); })}>{tr('submit')}</Button>
         </div>
       </div>
     </Modal>

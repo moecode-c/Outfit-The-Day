@@ -25,7 +25,9 @@ export function ProductStatus({ s }: { s: string }) {
   return <Badge tone={tone(s)}>{t.has(s as any) ? t(s as any) : s}</Badge>;
 }
 export function AnyStatus({ s }: { s: string }) {
-  return <Badge tone={tone(s)}>{s.replace(/_/g, ' ')}</Badge>;
+  const t = useTranslations('seller');
+  const key = ['invoiceStatus', 'sellerStatus'].map((g) => `${g}.${s}`).find((k) => t.has(k as any));
+  return <Badge tone={tone(s)}>{key ? t(key as any) : s.replace(/_/g, ' ')}</Badge>;
 }
 
 /** Order progress line: Pending → Confirmed → Processing → Shipped → Delivered. */

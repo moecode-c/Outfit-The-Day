@@ -35,13 +35,15 @@ type BagCtx = {
 const BagContext = createContext<BagCtx>(null as any);
 
 /* ───────── Wishlist ───────── */
-type WishCtx = { ids: Set<string>; toggle: (id: string) => Promise<boolean> };
-const WishContext = createContext<WishCtx>({ ids: new Set(), toggle: async () => false });
+/** `ready`: the saved list has arrived (an empty `ids` before that means nothing). `toggle` throws when it could not be saved. */
+type WishCtx = { ids: Set<string>; ready: boolean; toggle: (id: string) => Promise<boolean> };
+const WishContext = createContext<WishCtx>({ ids: new Set(), ready: false, toggle: async () => false });
 
 const BAG_KEY = 'otd-bag';
 const readBag = (): BagItem[] => {
   try {
-    return JSON.parse(localStorage.getItem(BAG_KEY) || '[]');
+    const saved = JSON.parse(localStorage.getItem(BAG_KEY) || '[]');
+    return Array.isArray(saved) ? saved.filter((x) => x?.product && x.variant && x.qty > 0) : [];
   } catch {
     return [];
   }
@@ -54,6 +56,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [bagLoaded, setBagLoaded] = useState(false); // until then `items` is not this browser's bag yet
   const [open, setOpen] = useState(false);
   const [wish, setWish] = useState<Set<string>>(new Set());
+  const [wishReady, setWishReady] = useState(false);
   const syncing = useRef(false); // merge with the server bag started
   const synced = useRef(false); // ...and finished: only then is the bag saved back
 
@@ -92,6 +95,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       syncing.current = false;
       synced.current = false;
       setWish(new Set());
+      setWishReady(false);
       return;
     }
     if (syncing.current) return;
@@ -113,6 +117,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       synced.current = true;
       try {
         setWish(new Set(await api<string[]>('/account/wishlist/ids')));
+        setWishReady(true);
       } catch {}
     })();
   }, [me]);
@@ -150,23 +155,29 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const wishCtx = useMemo<WishCtx>(
     () => ({
       ids: wish,
+      ready: wishReady,
       toggle: async (id) => {
         if (!me) return false;
         const has = wish.has(id);
-        setWish((s) => {
-          const n = new Set(s);
-          if (has) n.delete(id);
-          else n.add(id);
-          return n;
-        });
+        const mark = (on: boolean) =>
+          setWish((s) => {
+            const n = new Set(s);
+            if (on) n.add(id);
+            else n.delete(id);
+            return n;
+          });
+        mark(!has);
         try {
           if (has) await del(`/account/wishlist/${id}`);
           else await post(`/account/wishlist/${id}`);
-        } catch {}
+        } catch (e) {
+          mark(has); // show what is really saved
+          throw e;
+        }
         return true;
       },
     }),
-    [wish, me],
+    [wish, wishReady, me],
   );
 
   const logout = useCallback(async () => {

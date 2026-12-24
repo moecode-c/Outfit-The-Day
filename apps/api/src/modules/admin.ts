@@ -5,7 +5,7 @@ import type { Response } from 'express';
 import { Model } from 'mongoose';
 import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Public, Roles } from '../common/auth';
-import { addDays, cairoDay, cairoDayStart, escapeRegex, paginate, Zod, zI18n, zId, zImage } from '../common/util';
+import { addDays, cairoDay, cairoDayStart, escapeRegex, inLocale, paginate, Zod, zI18n, zId, zImage, zName } from '../common/util';
 import { sendDownload, toXlsx } from '../common/exports';
 import { SettingsService } from '../db/settings.service';
 
@@ -36,9 +36,11 @@ const BannerDto = z.object({
   sort: z.number().int().default(0),
   active: z.boolean().default(true),
 });
-const PageDto = z.object({ slug: z.string().regex(/^[a-z0-9-]+$/), title: zI18n, body: zI18n });
+/** Terms and privacy pages are far longer than the short texts zI18n is for. */
+const zPageText = z.string().max(200_000).default('');
+const PageDto = z.object({ slug: z.string().regex(/^[a-z0-9-]+$/), title: zName, body: z.object({ en: zPageText, ar: zPageText }) });
 const GovDto = z.object({
-  name: zI18n,
+  name: zName,
   cities: z.array(z.string().min(1)).default([]),
   shippingFee: z.number().int().min(0),
   etaDays: z.number().int().min(0).max(30),
@@ -84,6 +86,9 @@ export class ContentController {
         ? this.categories.find({ _id: { $in: s.home.featuredCategories }, active: true }).lean()
         : this.categories.find({ parent: null, active: true }).sort({ sort: 1 }).limit(8).lean(),
     ]);
+    // In the order the admin picked them.
+    const picked = (s.home.featuredCategories ?? []).map(String);
+    if (picked.length) categories.sort((a: any, b: any) => picked.indexOf(String(a._id)) - picked.indexOf(String(b._id)));
     return { banners, newIn, best, sale, looks, brands, categories, ticker: { en: s.home.tickerEn, ar: s.home.tickerAr } };
   }
 
@@ -217,7 +222,7 @@ export class AdminController {
     const patch: any = { blockedAt: b.blocked ? new Date() : null };
     if (b.blocked) patch.refreshHashes = [];
     if (b.resetCod) patch.codFailures = 0;
-    await this.users.updateOne({ _id: id }, patch);
+    if (!(await this.users.updateOne({ _id: id }, patch)).matchedCount) throw new NotFoundException();
     return { ok: true };
   }
 
@@ -225,12 +230,12 @@ export class AdminController {
   @AdminPerm('*')
   @Post('admins')
   async createAdmin(
-    @Body(new Zod(z.object({ name: z.string().min(2), email: z.string().email(), password: z.string().min(8), perms: z.array(z.string()).min(1) }))) b: any,
+    @Body(new Zod(z.object({ name: z.string().trim().min(2), email: z.string().email(), password: z.string().min(8), perms: z.array(z.string()).min(1) }))) b: any,
   ) {
     const existing = await this.users.findOne({ email: b.email.toLowerCase() });
     if (existing) {
       // One role per account: an admin role would lock the brand owner out of their seller panel.
-      if (existing.role === 'SELLER') throw new BadRequestException('This account runs a brand. Use another email for the admin account.');
+      if (existing.role === 'SELLER' || (await this.sellers.exists({ user: existing._id, status: { $ne: 'REJECTED' } }))) throw new BadRequestException('This account runs a brand. Use another email for the admin account.');
       existing.role = 'ADMIN';
       existing.adminPerms = b.perms;
       await existing.save();
@@ -422,8 +427,8 @@ export class AdminController {
       pipeline.push({ $sort: by === 'day' ? { _id: 1 } : { sales: -1 } });
       const data = await this.subs.aggregate(pipeline);
       const names: Record<string, string> = {};
-      if (by === 'seller') (await this.sellers.find({ _id: { $in: data.map((d) => d._id) } }).lean<any[]>()).forEach((s) => (names[String(s._id)] = s.storeName.en));
-      if (by === 'category') (await this.categories.find({ _id: { $in: data.map((d) => d._id) } }).lean<any[]>()).forEach((c) => (names[String(c._id)] = c.name.en));
+      if (by === 'seller') (await this.sellers.find({ _id: { $in: data.map((d) => d._id) } }).lean<any[]>()).forEach((s) => (names[String(s._id)] = inLocale(s.storeName, 'en')));
+      if (by === 'category') (await this.categories.find({ _id: { $in: data.map((d) => d._id) } }).lean<any[]>()).forEach((c) => (names[String(c._id)] = inLocale(c.name, 'en')));
       header = by === 'category' ? ['Category', 'Sales (EGP)', 'Units', 'Orders'] : [by === 'day' ? 'Day' : 'Brand', 'Sales (EGP)', 'Coupons (EGP)', 'Shipping (EGP)', 'Orders', 'Commission (EGP)'];
       rows = data.map((d) =>
         by === 'category'
@@ -437,7 +442,7 @@ export class AdminController {
       rows = sellers.map((s) => {
         const g = (t: string) => (data.find((d) => String(d._id.seller) === String(s._id) && d._id.type === t)?.t ?? 0) / 100;
         const vals = ['COMMISSION', 'COUPON_CREDIT', 'RETURN_REVERSAL', 'ADJUSTMENT', 'PAYMENT'].map(g);
-        return [s.storeName.en, ...vals, vals.reduce((a, b) => a + b, 0)];
+        return [inLocale(s.storeName, 'en'), ...vals, vals.reduce((a, b) => a + b, 0)];
       });
     } else if (kind === 'coupons') {
       const data = await this.redemptions.aggregate([{ $match: range }, { $group: { _id: '$coupon', uses: { $sum: 1 }, amount: { $sum: '$amount' } } }]);
@@ -450,7 +455,7 @@ export class AdminController {
     } else if (kind === 'returns') {
       const data = await this.returns.find(range).populate('seller', 'storeName').lean<any[]>();
       header = ['Return', 'Brand', 'Reason', 'Status', 'Refund (EGP)', 'Flagged', 'Created'];
-      rows = data.map((r) => [r.number, r.seller?.storeName?.en, r.reason, r.status, (r.refundAmount ?? 0) / 100, r.flagged ? 'yes' : '', new Date(r.createdAt).toISOString().slice(0, 10)]);
+      rows = data.map((r) => [r.number, inLocale(r.seller?.storeName, 'en'), r.reason, r.status, (r.refundAmount ?? 0) / 100, r.flagged ? 'yes' : '', new Date(r.createdAt).toISOString().slice(0, 10)]);
     } else throw new BadRequestException('Unknown report');
 
     const file = `otd-${kind}-${fromDay}-${toDay}`;

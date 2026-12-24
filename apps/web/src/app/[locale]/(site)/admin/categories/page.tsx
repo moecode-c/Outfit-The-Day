@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Table } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useAttempt, useLoad } from '@/components/ui';
+import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useAttempt, useLoad, useUploading } from '@/components/ui';
 import { api, del, post, put } from '@/lib/api';
 import { tx } from '@/lib/format';
 
@@ -53,6 +53,7 @@ function CategoryModal({ c, roots, onClose, onSaved }: { c: any; roots: any[]; o
     image: c.image ? [c.image] : ([] as string[]), sort: c.sort ?? 0, active: c.active ?? true, returnable: c.returnable ?? true, commissionRate: c.commissionRate ?? '',
   });
   const { busy, error, run } = useAction();
+  const uploading = useUploading();
   const set = (p: any) => setF({ ...f, ...p });
   return (
     <Modal open onClose={onClose} title={c._id ? tx(c.name, locale) : t('newCategory')} wide>
@@ -73,7 +74,7 @@ function CategoryModal({ c, roots, onClose, onSaved }: { c: any; roots: any[]; o
           <div className="flex flex-wrap gap-6">{DEPTS.map((d) => <Check key={d} label={d} checked={f.departments.includes(d)} onChange={(v) => set({ departments: v ? [...f.departments, d] : f.departments.filter((x) => x !== d) })} />)}</div>
         </div>
         <Field label={t('commissionOverride')} hint="Empty = platform default"><Input type="number" min={0} max={100} step="0.5" value={f.commissionRate} onChange={(e) => set({ commissionRate: e.target.value })} className="max-w-40" /></Field>
-        <Field label={t('image')}><ImagesInput value={f.image} onChange={(image) => set({ image })} max={1} /></Field>
+        <Field group label={t('image')}><ImagesInput value={f.image} onChange={(image) => set({ image })} max={1} /></Field>
         <div className="flex gap-8">
           <Check label={t('active')} checked={f.active} onChange={(active) => set({ active })} />
           <Check label={t('returnable')} checked={f.returnable} onChange={(returnable) => set({ returnable })} />
@@ -81,7 +82,7 @@ function CategoryModal({ c, roots, onClose, onSaved }: { c: any; roots: any[]; o
         <ErrorText error={error} />
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>
-          <Button loading={busy} disabled={!f.departments.length} onClick={() => run(async () => {
+          <Button loading={busy} disabled={uploading || !f.departments.length} onClick={() => run(async () => {
             const body = { ...f, parent: f.parent || null, slug: f.slug || undefined, image: f.image[0] ?? '', commissionRate: f.commissionRate === '' ? null : Number(f.commissionRate) };
             if (c._id) await put(`/admin/categories/${c._id}`, body);
             else await post('/admin/categories', body);

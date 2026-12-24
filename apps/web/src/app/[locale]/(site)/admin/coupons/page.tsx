@@ -45,7 +45,8 @@ function CouponModal({ c, onClose, onSaved }: { c: any; onClose: () => void; onS
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
-  const sellers = useLoad<any[]>(() => api('/admin/sellers?status=APPROVED'), []);
+  const sellers = useLoad<any[]>(() => api('/brands'), []); // public list: a coupons-only admin may not read /admin/sellers
+  const brands = [...(sellers.data ?? []), ...(c.sellers ?? []).filter((s: any) => s?._id && sellers.data && !sellers.data.some((x) => x._id === s._id))];
   // Whole days on the admin's own clock, not UTC.
   const d = (x?: string) => (x ? new Date(x).toLocaleDateString('en-CA') : '');
   const [f, setF] = useState({
@@ -82,7 +83,7 @@ function CouponModal({ c, onClose, onSaved }: { c: any; onClose: () => void; onS
           <Radio label={t('local')} checked={f.scope === 'SELLERS'} onChange={() => set({ scope: 'SELLERS' })} />
           {f.scope === 'SELLERS' && (
             <div className="grid gap-2 ps-8 sm:grid-cols-2">
-              {(sellers.data ?? []).map((s) => (
+              {brands.map((s) => (
                 <Check key={s._id} label={tx(s.storeName, locale)} checked={f.sellers.includes(s._id)} onChange={(v) => set({ sellers: v ? [...f.sellers, s._id] : f.sellers.filter((x) => x !== s._id) })} />
               ))}
             </div>
