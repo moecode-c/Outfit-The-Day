@@ -6,6 +6,9 @@ import { cx } from '@/lib/format';
 import { Me, useAuth } from '@/lib/store';
 import { Badge, Loading } from '../ui';
 
+/** Set by the "Sign out" button: leave for the home page, not for the sign-in page that a signed-out visitor gets. */
+let signingOut = false;
+
 /** Sidebar layout shared by account, seller hub and admin. Redirects to login when signed out. */
 export function PanelShell({
   title,
@@ -27,7 +30,8 @@ export function PanelShell({
 
   useEffect(() => {
     if (loading) return;
-    if (!me) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    if (me) signingOut = false;
+    if (!me) router.replace(signingOut ? '/' : `/login?next=${encodeURIComponent(pathname)}`);
     else if (!ok) router.replace('/');
   }, [loading, me, ok, pathname, router]);
 
@@ -70,9 +74,8 @@ export function PageTitle({ children, actions }: { children: React.ReactNode; ac
 export function SignOut() {
   const t = useTranslations('nav');
   const { logout } = useAuth();
-  const router = useRouter();
   return (
-    <button type="button" className="label mt-6 block text-muted underline-offset-4 hover:underline" onClick={async () => { await logout(); router.push('/'); }}>
+    <button type="button" className="label mt-6 block text-muted underline-offset-4 hover:underline" onClick={() => { signingOut = true; void logout(); }}>
       {t('signOut')}
     </button>
   );

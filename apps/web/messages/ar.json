@@ -339,6 +339,7 @@
     }
   },
   "returns": {
+    "proof": "إثبات رد المبلغ",
     "title": "طلب إرجاع",
     "reason": "السبب",
     "reasons": {
@@ -518,6 +519,12 @@
       "RETURN_REVERSAL": "تعديل مرتجع",
       "PAYMENT": "دفعة",
       "ADJUSTMENT": "تسوية"
+    },
+    "sellerStatus": {
+      "PENDING": "قيد المراجعة",
+      "APPROVED": "مقبول",
+      "REJECTED": "مرفوض",
+      "SUSPENDED": "موقوف"
     },
     "invoiceStatus": {
       "DUE": "مستحقة",

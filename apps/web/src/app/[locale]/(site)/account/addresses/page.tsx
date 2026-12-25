@@ -33,7 +33,7 @@ export default function AddressesPage() {
               <AddressText a={a} />
               <div className="mt-6 flex flex-wrap gap-4">
                 <button className="label underline underline-offset-4" onClick={() => setEditing(a)}>{tc('edit')}</button>
-                {!a.isDefault && <button className="label underline underline-offset-4" onClick={() => makeDefault(a)}>{t('makeDefault')}</button>}
+                {!a.isDefault && <button className="label underline underline-offset-4" onClick={() => attempt(() => makeDefault(a))}>{t('makeDefault')}</button>}
                 <button className="label text-muted underline underline-offset-4" onClick={() => confirm(tc('delete') + '?') && attempt(async () => { await del(`/account/addresses/${a._id}`); reload(); })}>{tc('delete')}</button>
               </div>
             </div>

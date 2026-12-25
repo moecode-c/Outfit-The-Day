@@ -1,7 +1,7 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Button, Empty, Loading, useLoad } from '@/components/ui';
+import { Button, Empty, Loading, useAttempt, useLoad } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { api, post } from '@/lib/api';
 import { cx, date, tx } from '@/lib/format';
@@ -9,10 +9,11 @@ import { cx, date, tx } from '@/lib/format';
 export default function NotificationsPage() {
   const t = useTranslations('account');
   const locale = useLocale();
+  const attempt = useAttempt();
   const { data, loading, reload } = useLoad<{ items: any[]; unread: number }>(() => api('/notifications'), []);
   return (
     <>
-      <PageTitle actions={data?.unread ? <Button size="sm" variant="outline" onClick={async () => { await post('/notifications/read-all'); reload(); }}>{t('markAllRead')}</Button> : null}>
+      <PageTitle actions={data?.unread ? <Button size="sm" variant="outline" onClick={() => attempt(async () => { await post('/notifications/read-all'); reload(); })}>{t('markAllRead')}</Button> : null}>
         {t('notifications')}
       </PageTitle>
       {loading ? <Loading /> : !data?.items.length ? <Empty>{t('noNotifications')}</Empty> : (
@@ -27,7 +28,7 @@ export default function NotificationsPage() {
                 </div>
               </div>
             );
-            const onClick = () => !n.readAt && post(`/notifications/${n._id}/read`);
+            const onClick = () => !n.readAt && void post(`/notifications/${n._id}/read`).catch(() => {}); // the link opens either way
             return (
               <li key={n._id}>
                 {n.link ? <Link href={n.link} onClick={onClick} className="block hover:bg-wash">{body}</Link> : <div onClick={onClick}>{body}</div>}

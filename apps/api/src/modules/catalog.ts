@@ -19,7 +19,7 @@ import { Error as MongooseError, Model, Types } from 'mongoose';
 import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Public, Roles } from '../common/auth';
 import { productDerived, variantPricing } from '../common/pricing';
-import { escapeRegex, normalizeSearch, paginate, randomCode, slugify, Zod, zEgPhone, zI18n, zId, zImage } from '../common/util';
+import { escapeRegex, normalizeSearch, paginate, randomCode, slugify, Zod, zEgPhone, zI18n, zId, zImage, zName } from '../common/util';
 import { COLOR_FAMILIES } from '../db/schemas';
 import { SettingsService } from '../db/settings.service';
 import { FilesService } from './files';
@@ -32,11 +32,11 @@ const money = z.number().int().min(0).max(100_000_000);
 
 /* ═════════════ DTOs ═════════════ */
 const ApplyDto = z.object({
-  storeName: zI18n.refine((v) => v.en || v.ar, 'Store name required'),
-  ownerName: z.string().min(2).max(80),
+  storeName: zName,
+  ownerName: z.string().trim().min(2).max(80),
   phone: zEgPhone,
   email: z.string().email(),
-  businessAddress: z.string().min(5).max(300),
+  businessAddress: z.string().trim().min(5).max(300),
   nationalIdFile: z.string().min(1),
   commercialRegisterFile: z.string().optional(),
   taxNumber: z.string().max(40).optional(),
@@ -44,7 +44,7 @@ const ApplyDto = z.object({
   description: zI18n.optional(),
 });
 const StoreDto = z.object({
-  storeName: zI18n.optional(),
+  storeName: zName.optional(),
   logo: zImage.or(z.literal('')).optional(),
   banner: zImage.or(z.literal('')).optional(),
   description: zI18n.optional(),
@@ -63,7 +63,7 @@ const StoreDto = z.object({
 const CategoryDto = z.object({
   parent: zId.nullable().optional(),
   departments: z.array(z.enum(['WOMEN', 'MEN', 'KIDS', 'UNISEX'])).min(1),
-  name: zI18n,
+  name: zName,
   slug: z.string().optional(),
   image: zImage.or(z.literal('')).optional(),
   sort: z.number().int().default(0),
@@ -80,7 +80,7 @@ const newStock = (current: number, v: { stock: number; prevStock?: number }) => 
 const ProductDto = z.object({
   category: zId,
   department: z.enum(['WOMEN', 'MEN', 'KIDS', 'UNISEX']),
-  title: zI18n.refine((v) => v.en || v.ar, 'Title required'),
+  title: zI18n.refine((v) => v.en.trim() || v.ar.trim(), 'Title required'),
   description: zI18n,
   specs: z.array(z.object({ label: zI18n, value: zI18n })).max(30).default([]),
   material: zI18n.optional(),
@@ -133,13 +133,13 @@ const SizeGuideDto = z.object({
   notes: zI18n.optional(),
 });
 const LookDto = z.object({
-  title: zI18n,
+  title: zName,
   description: zI18n.optional(),
   cover: zImage,
   products: z.array(zId).min(2).max(8),
   active: z.boolean().default(true),
 });
-const StatusDto = z.object({ reason: z.string().max(500).optional() });
+const StatusDto = z.object({ reason: z.string().trim().max(500).optional() });
 
 /* ═════════════ Service ═════════════ */
 @Injectable()
@@ -210,6 +210,14 @@ export class CatalogService {
     return p;
   }
 
+  /** Products are searchable by their brand's and category's names: call this when one of those changes. */
+  async reindex(filter: any) {
+    for (const id of await this.products.distinct('_id', filter)) {
+      const p = await this.refresh(await this.products.findById(id).lean<any>());
+      await this.products.updateOne({ _id: id }, { searchText: p.searchText });
+    }
+  }
+
   /* ── listing / search ── */
   async list(q: any, extra: any = {}) {
     const { page, limit, skip } = paginate(q, 48);
@@ -230,7 +238,7 @@ export class CatalogService {
     }
     const number = (v: unknown) => (v && Number.isFinite(Number(v)) ? Number(v) : undefined);
     const [min, max, rating] = [number(q.minPrice), number(q.maxPrice), number(q.rating)];
-    if (min !== undefined || max !== undefined) f.effectivePrice = { ...(min !== undefined && { $gte: min * 100 }), ...(max !== undefined && { $lte: max * 100 }) };
+    if (min !== undefined || max !== undefined) f.effectivePrice = { ...(min !== undefined && { $gte: Math.round(min * 100) }), ...(max !== undefined && { $lte: Math.round(max * 100) }) };
     if (rating !== undefined) f.rating = { $gte: rating };
     if (q.onSale === 'true') f.onSale = true;
     if (q.inStock === 'true') f.totalStock = { $gt: 0 };
@@ -463,6 +471,8 @@ export class SellerAccountController {
 
   @Post('apply')
   async apply(@CurrentUser() u: AuthUser, @Body(new Zod(ApplyDto)) b: z.infer<typeof ApplyDto>) {
+    // One role per account: an admin role would keep the owner out of the seller panel.
+    if (await this.c.users.exists({ _id: u.id, role: 'ADMIN' })) throw new BadRequestException('Admin accounts cannot open a store. Use another account.');
     const existing = await this.c.sellers.findOne({ user: u.id });
     if (existing && existing.status !== 'REJECTED') throw new BadRequestException('Application already submitted');
     await this.c.files.assertOwned(b.nationalIdFile, u.id);
@@ -488,14 +498,7 @@ export class SellerAccountController {
     s.set(b);
     const renamed = s.isModified('storeName');
     await s.save();
-    if (renamed) {
-      // Products are searchable by their brand's name.
-      const ids = await this.c.products.distinct('_id', { seller: s._id });
-      for (const id of ids) {
-        const p = await this.c.refresh(await this.c.products.findById(id).lean<any>());
-        await this.c.products.updateOne({ _id: id }, { searchText: p.searchText });
-      }
-    }
+    if (renamed) await this.c.reindex({ seller: s._id });
     return s;
   }
 }
@@ -686,7 +689,7 @@ export class AdminCatalogController {
   async sellerAction(
     @Param('id') id: string,
     @Param('action') action: string,
-    @Body(new Zod(z.object({ reason: z.string().max(500).optional(), commissionRate: z.number().min(0).max(100).nullable().optional() }))) b: any,
+    @Body(new Zod(z.object({ reason: z.string().trim().max(500).optional(), commissionRate: z.number().min(0).max(100).nullable().optional() }))) b: any,
   ) {
     const s = await this.c.sellers.findById(id);
     if (!s) throw new NotFoundException();
@@ -702,7 +705,7 @@ export class AdminCatalogController {
     if ((action === 'reject' || action === 'suspend') && !b.reason) throw new BadRequestException('A reason is required');
     s.status = status;
     s.statusReason = b.reason;
-    if (action === 'reactivate') s.suspendedForOverdue = false;
+    s.suspendedForOverdue = false; // an admin decided: paying an invoice must not undo it
     await s.save();
     if (status === 'APPROVED') await this.c.users.updateOne({ _id: s.user, role: { $ne: 'ADMIN' } }, { role: 'SELLER' });
     await this.c.products.updateMany({ seller: s._id }, { sellerActive: status === 'APPROVED' });
@@ -759,7 +762,7 @@ export class AdminCatalogController {
       p.status = 'HIDDEN';
       p.statusReason = 'ADMIN';
     } else if (action === 'unhide') {
-      p.status = 'LIVE';
+      p.status = p.publishedAt ? 'LIVE' : 'PENDING'; // never approved: back to the review queue
       p.statusReason = undefined;
     } else throw new BadRequestException('Unknown action');
     await p.save();
@@ -768,8 +771,8 @@ export class AdminCatalogController {
         seller.user,
         'PRODUCT_REVIEW',
         action === 'approve'
-          ? { en: `“${p.title.en}” is live`, ar: `"${p.title.ar || p.title.en}" منشور الآن` }
-          : { en: `“${p.title.en}” needs changes`, ar: `"${p.title.ar || p.title.en}" يحتاج تعديلات` },
+          ? { en: `“${p.title.en || p.title.ar}” is live`, ar: `"${p.title.ar || p.title.en}" منشور الآن` }
+          : { en: `“${p.title.en || p.title.ar}” needs changes`, ar: `"${p.title.ar || p.title.en}" يحتاج تعديلات` },
         `/seller/products/${p._id}`,
         action === 'reject' ? { body: { en: `Reason: ${b.reason}`, ar: `السبب: ${b.reason}` } } : undefined,
       );
@@ -795,8 +798,10 @@ export class AdminCatalogController {
   async updateCategory(@Param('id') id: string, @Body(new Zod(CategoryDto)) b: z.infer<typeof CategoryDto>) {
     if (b.parent && !(await this.c.categories.exists({ _id: b.parent }))) throw new BadRequestException('Unknown parent category');
     if (b.parent && (await this.c.descendantIds(id)).some((x) => String(x) === b.parent)) throw new BadRequestException('A category cannot be inside itself or one of its sub-categories');
+    const before = await this.c.categories.findById(id).select('name').lean<any>();
     const c = await this.c.categories.findByIdAndUpdate(id, { ...b, slug: b.slug ? slugify(b.slug) : undefined }, { returnDocument: 'after', omitUndefined: true });
     if (!c) throw new NotFoundException();
+    if (before.name?.en !== c.name.en || before.name?.ar !== c.name.ar) await this.c.reindex({ category: c._id });
     return c;
   }
 

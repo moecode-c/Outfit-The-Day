@@ -185,7 +185,7 @@ export function ProductView({ p, compact, onAdded, returnDays = 14 }: { p: any; 
           <div className="flex items-center border border-line">
             <button className="px-4 py-3" aria-label="−" onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
             <span className="w-6 text-center text-sm">{qty}</span>
-            <button className="px-4 py-3" aria-label="+" onClick={() => setQty((q) => Math.min(MAX_QTY, variant?.stock ?? (singleSize ? variants[0]?.stock : MAX_QTY) ?? MAX_QTY, q + 1))}>+</button>
+            <button className="px-4 py-3" aria-label="+" onClick={() => setQty((q) => Math.max(1, Math.min(MAX_QTY, variant?.stock ?? (singleSize ? variants[0]?.stock : MAX_QTY) ?? MAX_QTY, q + 1)))}>+</button>
           </div>
           <Button size="lg" className="flex-1" onClick={add} disabled={variants.every((v: any) => v.stock <= 0)}>
             {variants.every((v: any) => v.stock <= 0) ? t('soldOut') : t('addToBag')}

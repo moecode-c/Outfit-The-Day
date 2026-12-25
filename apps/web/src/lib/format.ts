@@ -27,6 +27,9 @@ export const date = (d: string | Date | null | undefined, locale: string = 'en',
 export const toPiasters = (egp: string | number) => Math.round(Number(egp || 0) * 100);
 export const toEgp = (p: number | null | undefined) => (p == null ? '' : String(p / 100));
 
+/** Only the digits of what was typed; Arabic keyboards type ٠-٩ (or ۰-۹). */
+export const digits = (s: string) => s.replace(/[٠-٩۰-۹]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d) >= 0 ? '٠١٢٣٤٥٦٧٨٩'.indexOf(d) : '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '');
+
 export const cx = (...c: (string | number | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
 export const firstImage = (p: any) => p?.colors?.[0]?.images?.[0] ?? '';

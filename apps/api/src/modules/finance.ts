@@ -6,7 +6,7 @@ import { isValidObjectId, Model, Types } from 'mongoose';
 import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Roles } from '../common/auth';
 import { isDuplicateKey } from '../common/errors';
-import { addDays, cairoDay, egp, randomCode, Zod, zId } from '../common/util';
+import { addDays, cairoDay, egp, inLocale, longDay, randomCode, Zod, zId } from '../common/util';
 import { sendDownload } from '../common/exports';
 import { SettingsService } from '../db/settings.service';
 import { commissionInvoicePdf, statementPdf, statementXlsx } from './documents';
@@ -167,9 +167,12 @@ export class FinanceService {
         { en: `Commission invoice ${inv.number}`, ar: `فاتورة العمولة ${inv.number}` },
         '/seller/finance',
         {
-          body: {
-            en: `Amount due: <b>${egp(amountDue)}</b>, due by ${inv.dueAt.toDateString()}. Pay by InstaPay to ${s.platformInstapay} and upload the screenshot.`,
-            ar: `المبلغ المستحق: <b>${egp(amountDue)}</b> قبل ${inv.dueAt.toDateString()}. ادفع عبر إنستاباي إلى ${s.platformInstapay} وارفع صورة التحويل.`,
+          body: amountDue <= 0 ? {
+            en: 'Nothing to pay this time: your credit covers the commission.',
+            ar: 'لا يوجد مبلغ مستحق هذه المرة: رصيدك يغطي العمولة.',
+          } : {
+            en: `Amount due: <b>${egp(amountDue)}</b>, due by ${longDay(inv.dueAt, 'en')}. Pay by InstaPay to ${s.platformInstapay} and upload the screenshot.`,
+            ar: `المبلغ المستحق: <b>${egp(amountDue)}</b> قبل ${longDay(inv.dueAt, 'ar')}. ادفع عبر إنستاباي إلى ${s.platformInstapay} وارفع صورة التحويل.`,
           },
         },
       );
@@ -213,6 +216,8 @@ export class FinanceService {
         seller.suspendedForOverdue = true;
         seller.statusReason = `Unpaid commission invoice ${inv.number}`;
         await this.products.updateMany({ seller: seller._id }, { sellerActive: false });
+        // Every suspension is announced, also a second one for the same invoice.
+        inv.remindersSent = inv.remindersSent.filter((k: string) => k !== 'suspended');
         await send('suspended', { en: 'Your store is suspended for unpaid commission', ar: 'تم إيقاف متجرك بسبب عمولة غير مدفوعة' }, { en: `Pay ${left} to reactivate.`, ar: `ادفع ${left} لإعادة التفعيل.` });
       }
       await seller.save();
@@ -293,7 +298,7 @@ export class SellerFinanceController {
     }
     const p = await this.f.payments.create({ ...b, referenceNo: ref, seller: s._id, method: 'INSTAPAY' });
     const admins = await this.f.users.find({ role: 'ADMIN' }).select('_id').lean();
-    for (const a of admins) await this.f.notify.notify(a._id, 'SELLER_PAYMENT', { en: `Commission payment from ${s.storeName.en}`, ar: `دفعة عمولة من ${s.storeName.ar || s.storeName.en}` }, '/admin/finance');
+    for (const a of admins) await this.f.notify.notify(a._id, 'SELLER_PAYMENT', { en: `Commission payment from ${inLocale(s.storeName, 'en')}`, ar: `دفعة عمولة من ${inLocale(s.storeName, 'ar')}` }, '/admin/finance');
     return p;
   }
 
@@ -375,7 +380,7 @@ export class AdminFinanceController {
 
   @AdminPerm('finance')
   @Post('payments/:id/:action')
-  async review(@Param('id') id: string, @Param('action') action: string, @Body(new Zod(z.object({ reason: z.string().max(300).optional() }))) b: any) {
+  async review(@Param('id') id: string, @Param('action') action: string, @Body(new Zod(z.object({ reason: z.string().trim().max(300).optional() }))) b: any) {
     const p = await this.f.payments.findById(id);
     if (!p || p.status !== 'SUBMITTED') throw new BadRequestException('Payment not pending');
     const seller = await this.f.sellers.findById(p.seller).lean<any>();

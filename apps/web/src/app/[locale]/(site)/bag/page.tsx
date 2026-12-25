@@ -55,9 +55,9 @@ export default function BagPage() {
                 <Button size="sm" variant="outline">{t('applyCoupon')}</Button>
               </form>
               <div className="mt-2"><ErrorText error={data.couponError ?? error} /></div>
-              {data.coupon && (
+              {applied && !loading && (data.coupon || data.couponError) && (
                 <p className="mt-3 flex items-center justify-between text-sm">
-                  <span className="label">{data.coupon.code}</span>
+                  <span className="label">{data.coupon?.code ?? applied}</span>
                   <button className="label text-muted underline" onClick={() => { apply(undefined); setCode(''); }}>{t('removeCoupon')}</button>
                 </p>
               )}

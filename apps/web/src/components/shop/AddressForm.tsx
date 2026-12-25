@@ -3,18 +3,20 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { api, post, put } from '@/lib/api';
 import { tx } from '@/lib/format';
-import { Button, Check, ErrorText, Field, Input, Select, useAction } from '../ui';
+import { Button, Check, ErrorText, Field, Input, Select, useAction, useAttempt } from '../ui';
 
 let govCache: any[] | null = null;
 export function useGovernorates() {
   const [govs, setGovs] = useState<any[]>(govCache ?? []);
+  const attempt = useAttempt();
   useEffect(() => {
     if (govCache) return;
-    api<any[]>('/geo/governorates').then((g) => {
+    attempt(async () => {
+      const g = await api<any[]>('/geo/governorates');
       govCache = g;
       setGovs(g);
     });
-  }, []);
+  }, [attempt]);
   return govs;
 }
 

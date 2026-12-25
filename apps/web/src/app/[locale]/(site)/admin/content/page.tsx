@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Table, Tabs } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useAttempt, useLoad } from '@/components/ui';
+import { Badge, Button, Check, ErrorText, Field, I18nInput, ImagesInput, Input, Loading, Modal, Select, useAction, useAttempt, useLoad, useUploading } from '@/components/ui';
 import { api, del, patch, post, put } from '@/lib/api';
 import { tx } from '@/lib/format';
 import { Img } from '@/components/Img';
@@ -59,6 +59,7 @@ function BannerModal({ b, onClose, onSaved }: { b: any; onClose: () => void; onS
   const e = { en: '', ar: '' };
   const [f, setF] = useState({ placement: b.placement ?? 'HERO', kicker: b.kicker ?? e, title: b.title ?? e, subtitle: b.subtitle ?? e, cta: b.cta ?? e, link: b.link ?? '', image: b.image ? [b.image] : ([] as string[]), sort: b.sort ?? 0, active: b.active ?? true });
   const { busy, error, run } = useAction();
+  const uploading = useUploading();
   const set = (p: any) => setF({ ...f, ...p });
   return (
     <Modal open onClose={onClose} title={t('banners')} wide>
@@ -72,12 +73,12 @@ function BannerModal({ b, onClose, onSaved }: { b: any; onClose: () => void; onS
         <I18nInput label={t('headline')} value={f.title} onChange={(title) => set({ title })} required />
         <I18nInput label={t('subtitle')} value={f.subtitle} onChange={(subtitle) => set({ subtitle })} />
         <I18nInput label={t('cta')} value={f.cta} onChange={(cta) => set({ cta })} />
-        <Field label={t('image')}><ImagesInput value={f.image} onChange={(image) => set({ image })} max={1} /></Field>
+        <Field group label={t('image')}><ImagesInput value={f.image} onChange={(image) => set({ image })} max={1} /></Field>
         <Check label={t('active')} checked={f.active} onChange={(active) => set({ active })} />
         <ErrorText error={error} />
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose}>{tc('cancel')}</Button>
-          <Button loading={busy} onClick={() => run(async () => { const body = { ...f, image: f.image[0] ?? '' }; if (b._id) await put(`/admin/banners/${b._id}`, body); else await post('/admin/banners', body); onSaved(); })}>{tc('save')}</Button>
+          <Button loading={busy} disabled={uploading} onClick={() => run(async () => { const body = { ...f, image: f.image[0] ?? '' }; if (b._id) await put(`/admin/banners/${b._id}`, body); else await post('/admin/banners', body); onSaved(); })}>{tc('save')}</Button>
         </div>
       </div>
     </Modal>

@@ -9,7 +9,7 @@ import { Link } from '@/i18n/routing';
 import { api } from '@/lib/api';
 import { date, money } from '@/lib/format';
 
-const ORDER_TABS = ['', 'AWAITING_PAYMENT', 'PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'RETURN_REQUESTED', 'CANCELLED'];
+const ORDER_TABS = ['', 'AWAITING_PAYMENT', 'PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'RETURN_REQUESTED', 'RETURNED', 'CANCELLED'];
 
 export default function SellerOrders() {
   const t = useTranslations('seller');

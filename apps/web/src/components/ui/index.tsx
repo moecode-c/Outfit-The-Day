@@ -1,7 +1,7 @@
 'use client';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useLocale, useTranslations } from 'next-intl';
-import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { upload } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -41,14 +41,16 @@ export const Spinner = ({ className }: { className?: string }) => (
 );
 
 /* ───────── Form fields ───────── */
-export function Field({ label, hint, error, children, className }: { label?: React.ReactNode; hint?: React.ReactNode; error?: string | null; children: React.ReactNode; className?: string }) {
+/** `group`: for several controls under one caption. A <label> would pass clicks on the caption to the first button inside. */
+export function Field({ label, hint, error, children, className, group }: { label?: React.ReactNode; hint?: React.ReactNode; error?: string | null; children: React.ReactNode; className?: string; group?: boolean }) {
+  const Tag = group ? 'div' : 'label';
   return (
-    <label className={cx('block', className)}>
+    <Tag role={group ? 'group' : undefined} aria-label={group && typeof label === 'string' ? label : undefined} className={cx('block', className)}>
       {label && <span className="label mb-2 block text-muted">{label}</span>}
       {children}
       {hint && !error && <span className="mt-1.5 block text-xs text-muted">{hint}</span>}
       {error && <span className="mt-1.5 block text-xs text-danger">{error}</span>}
-    </label>
+    </Tag>
   );
 }
 
@@ -294,22 +296,48 @@ export function Toaster() {
 }
 
 /* ───────── Uploads ───────── */
+/* Uploads take seconds on a phone. Saving a form meanwhile would send it without the file, so its save button waits. */
+let uploads = 0;
+const uploadListeners = new Set<() => void>();
+const countUpload = (by: 1 | -1) => {
+  uploads += by;
+  uploadListeners.forEach((l) => l());
+};
+const onUploads = (l: () => void) => {
+  uploadListeners.add(l);
+  return () => void uploadListeners.delete(l);
+};
+/** True while a file picked on this page is being uploaded. */
+export const useUploading = () => useSyncExternalStore(onUploads, () => uploads > 0, () => false);
+
+/** The newest value: an upload that ends must add to the form as it is now, not as it was when the file was picked. */
+function useLatest<T>(value: T) {
+  const ref = useRef(value);
+  useEffect(() => {
+    ref.current = value;
+  });
+  return ref;
+}
+
 export function ImagesInput({ value, onChange, max = 12 }: { value: string[]; onChange: (v: string[]) => void; max?: number }) {
   const t = useTranslations('common');
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const latest = useLatest({ value, onChange });
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
+    countUpload(1);
     setErr(null);
     try {
       const urls: string[] = [];
       for (const f of Array.from(files).slice(0, max - value.length)) urls.push((await upload(f, 'public')).url);
-      onChange([...value, ...urls]);
+      latest.current.onChange([...latest.current.value, ...urls]);
     } catch (e: any) {
       setErr(e.message);
     } finally {
+      countUpload(-1);
       setBusy(false);
       if (ref.current) ref.current.value = '';
     }
@@ -354,16 +382,20 @@ export function FileInput({ value, onChange, visibility = 'private', accept = 'i
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const latest = useLatest(onChange);
   const pick = async (f?: File) => {
     if (!f) return;
     setBusy(true);
+    countUpload(1);
     setErr(null);
     try {
-      onChange((await upload(f, visibility)).url);
+      const { url } = await upload(f, visibility);
+      latest.current(url);
       setName(f.name);
     } catch (e: any) {
       setErr(e.message);
     } finally {
+      countUpload(-1);
       setBusy(false);
       if (ref.current) ref.current.value = ''; // picking the same file again must work
     }
@@ -470,6 +502,10 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
 export function ReasonDialog({ open, title, onClose, onSubmit, busy, error, cta }: { open: boolean; title: string; onClose: () => void; onSubmit: (reason: string) => void; busy?: boolean; error?: string | null; cta?: string }) {
   const t = useTranslations('common');
   const [reason, setReason] = useState('');
+  // The dialog stays on the page while closed: the next product or order must not inherit the last reason.
+  useEffect(() => {
+    if (open) setReason('');
+  }, [open]);
   return (
     <Modal open={open} onClose={onClose} title={title}>
       <Field label={t('reason')}>

@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Table, Tabs } from '@/components/panel';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Button, Loading, Stars, useLoad } from '@/components/ui';
+import { Button, Loading, Stars, useAttempt, useLoad } from '@/components/ui';
 import { api, post } from '@/lib/api';
 import { date, tx } from '@/lib/format';
 
@@ -11,6 +11,7 @@ export default function AdminReviews() {
   const t = useTranslations('admin');
   const tc = useTranslations('common');
   const locale = useLocale();
+  const attempt = useAttempt();
   const [hidden, setHidden] = useState('false');
   const { data, loading, reload } = useLoad<any[]>(() => api(`/admin/reviews?hidden=${hidden}`), [hidden]);
   return (
@@ -26,7 +27,7 @@ export default function AdminReviews() {
               <td>{r.user?.name}</td>
               <td><Stars value={r.rating} /></td>
               <td className="max-w-md">{r.text}</td>
-              <td className="text-end"><Button size="sm" variant="outline" onClick={async () => { await post(`/admin/reviews/${r._id}/visibility`, { hidden: !r.hidden }); reload(); }}>{r.hidden ? t('unhide') : t('hide')}</Button></td>
+              <td className="text-end"><Button size="sm" variant="outline" onClick={() => attempt(async () => { await post(`/admin/reviews/${r._id}/visibility`, { hidden: !r.hidden }); reload(); })}>{r.hidden ? t('unhide') : t('hide')}</Button></td>
             </tr>
           ))}
         </Table>

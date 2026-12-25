@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { AdminPerm, AuthUser, CurrentUser, Public, Roles } from '../common/auth';
 import { isDuplicateKey } from '../common/errors';
 import { allocateCoupon, productDerived, variantPricing } from '../common/pricing';
-import { addDays, addHours, cairoDay, cairoDayStart, egp, escapeRegex, paginate, randomCode, Zod, zId } from '../common/util';
+import { addDays, addHours, cairoDay, cairoDayStart, egp, escapeRegex, inLocale, paginate, randomCode, Zod, zId } from '../common/util';
 import { sendDownload } from '../common/exports';
 import { SettingsService } from '../db/settings.service';
 import { orderInvoicePdf } from './documents';
@@ -42,11 +42,11 @@ const ReturnDto = z.object({
 });
 const StatusDto = z.object({
   status: z.enum(['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED']),
-  courier: z.string().max(80).optional(),
+  courier: z.string().trim().max(80).optional(),
   trackingNo: z.string().max(80).optional(),
   note: z.string().max(500).optional(),
 });
-const Reason = z.object({ reason: z.string().min(2).max(500) });
+const Reason = z.object({ reason: z.string().trim().min(2).max(500) });
 
 const STATUS_TEXT: Record<string, { en: string; ar: string }> = {
   CONFIRMED: { en: 'confirmed', ar: 'تم تأكيده' },
@@ -55,6 +55,17 @@ const STATUS_TEXT: Record<string, { en: string; ar: string }> = {
   DELIVERED: { en: 'delivered', ar: 'تم التوصيل' },
   CANCELLED: { en: 'cancelled', ar: 'تم إلغاؤه' },
 };
+
+/** A brand's part of an order as its customer may see it: without the commission and OTD's internal notes. */
+function forCustomer(doc: any) {
+  const { commissionAmount, events, items, ...sub } = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  void commissionAmount;
+  return {
+    ...sub,
+    items: (items ?? []).map(({ commissionRate, ...i }: any) => (void commissionRate, i)),
+    events: (events ?? []).filter((e: any) => e.status !== 'ADMIN_NOTE'),
+  };
+}
 
 @Injectable()
 export class OrdersService {
@@ -227,7 +238,7 @@ export class OrdersService {
       if (priced.totals.total > s.codMaxOrder) throw new BadRequestException(`Cash on delivery is limited to ${egp(s.codMaxOrder)} per order.`);
     } else {
       const missing = priced.groups.find((g) => !g.seller.instapayHandle);
-      if (missing) throw new BadRequestException(`${missing.seller.storeName.en} does not accept InstaPay`);
+      if (missing) throw new BadRequestException(`${inLocale(missing.seller.storeName, u.locale === 'ar' ? 'ar' : 'en')} does not accept InstaPay`);
     }
 
     // 1) Reserve stock atomically, rolling back on any failure.
@@ -527,7 +538,7 @@ export class CustomerOrdersController {
     const order = await this.ownOrder(u, number);
     const returns = await this.o.returns.find({ subOrder: { $in: order.subOrders.map((s: any) => s._id) } }).lean();
     const window = await this.o.settings.get('returnWindowDays');
-    return { ...order, returns, returnWindowDays: window };
+    return { ...order, subOrders: order.subOrders.map(forCustomer), returns, returnWindowDays: window };
   }
 
   @Post('orders/sub/:id/proof')
@@ -554,7 +565,7 @@ export class CustomerOrdersController {
     await this.o.notify.notify(seller.user, 'PROOF_SUBMITTED', { en: `Payment proof for ${sub.number}`, ar: `إثبات دفع للطلب ${sub.number}` }, `/seller/orders/${sub._id}`, {
       body: { en: `Check ${egp(sub.total)} in your InstaPay account and confirm.`, ar: `تحقق من وصول ${egp(sub.total)} إلى حسابك على إنستاباي ثم أكّد.` },
     });
-    return sub;
+    return forCustomer(sub);
   }
 
   @Post('orders/sub/:id/cancel')
@@ -562,7 +573,7 @@ export class CustomerOrdersController {
     const sub = await this.o.subs.findOne({ _id: id, customer: u.id });
     if (!sub) throw new NotFoundException();
     if (['SHIPPED', 'DELIVERED'].includes(sub.status)) throw new BadRequestException('Shipped orders cannot be cancelled');
-    return this.o.cancel(sub, u.id, b.reason, 'customer');
+    return forCustomer(await this.o.cancel(sub, u.id, b.reason, 'customer'));
   }
 
   /* returns */
@@ -586,7 +597,7 @@ export class CustomerOrdersController {
     for (const r of items) {
       const it = sub.items.id(r.item);
       if (!it) throw new BadRequestException('Unknown item');
-      if (!it.returnable) throw new BadRequestException(`${it.title.en} is not returnable`);
+      if (!it.returnable) throw new BadRequestException(`${inLocale(it.title, 'en')} is not returnable`);
       if (r.qty > it.qty - it.returnedQty) throw new BadRequestException('Quantity exceeds what can be returned');
     }
     for (const p of b.photos) await this.o.files.assertOwned(p, u.id);

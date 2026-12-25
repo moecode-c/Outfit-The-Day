@@ -1,9 +1,9 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from '@/i18n/routing';
-import { cx, tx } from '@/lib/format';
+import { cx, digits, tx } from '@/lib/format';
 import { Button, Check, Drawer, Input } from '../ui';
 
 const COLOR_HEX: Record<string, string> = {
@@ -56,6 +56,12 @@ export function Filters({ facets, categories, hide = [] }: { facets: any; catego
   const [open, setOpen] = useState(false);
   const [min, setMin] = useState(sp.get('minPrice') ?? '');
   const [max, setMax] = useState(sp.get('maxPrice') ?? '');
+
+  // "Clear", the back button and other links change the address: the boxes follow it.
+  useEffect(() => {
+    setMin(sp.get('minPrice') ?? '');
+    setMax(sp.get('maxPrice') ?? '');
+  }, [sp]);
 
   const list = (k: string) => (sp.get(k) ?? '').split(',').filter(Boolean);
   const toggle = (k: string, v: string) => {
@@ -113,9 +119,9 @@ export function Filters({ facets, categories, hide = [] }: { facets: any; catego
       )}
       <Section title={t('price')}>
         <form className="flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); update({ minPrice: min || null, maxPrice: max || null }); }}>
-          <Input inputMode="numeric" placeholder={t('min')} value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ''))} />
+          <Input inputMode="numeric" placeholder={t('min')} value={min} onChange={(e) => setMin(digits(e.target.value))} />
           <span className="pb-3">—</span>
-          <Input inputMode="numeric" placeholder={t('max')} value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ''))} />
+          <Input inputMode="numeric" placeholder={t('max')} value={max} onChange={(e) => setMax(digits(e.target.value))} />
           <button className="label pb-3">→</button>
         </form>
       </Section>

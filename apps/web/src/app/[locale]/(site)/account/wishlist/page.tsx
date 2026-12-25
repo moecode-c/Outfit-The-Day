@@ -10,10 +10,10 @@ import { useWish } from '@/lib/store';
 export default function WishlistPage() {
   const t = useTranslations('account');
   const tn = useTranslations('nav');
-  const { ids } = useWish();
+  const { ids, ready } = useWish();
   const { data, loading } = useLoad<any[]>(() => api('/account/wishlist'), []);
   // Hearts toggled on this page remove the card immediately.
-  const items = (data ?? []).filter((p) => ids.has(p._id));
+  const items = (data ?? []).filter((p) => !ready || ids.has(p._id));
   return (
     <>
       <PageTitle>{t('wishlist')}</PageTitle>

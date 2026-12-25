@@ -13,6 +13,8 @@ async function bootstrap() {
   assertEnv();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
+  // The default (100 kB) is too small for a legal page in two languages (see PageDto).
+  app.useBodyParser('json', { limit: '2mb' });
   app.set('trust proxy', 1);
   // Every query value is one string: `?q=a&q=b` is the last one, not an array the code has to expect.
   app.set('query parser', (s: string) => Object.fromEntries(new URLSearchParams(s)));

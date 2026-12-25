@@ -1,6 +1,7 @@
 // Concurrency, money-safety, input-handling and moderation rules that only show up off the happy path.
 import assert from 'node:assert/strict';
-import { before, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
+import mongoose from 'mongoose';
 import { as, client, freshCustomer, uniq } from './client.mjs';
 
 const g = client();
@@ -438,5 +439,153 @@ describe('bug hunt (December 2026)', () => {
     const r = await admin.post('/admin/admins', { name: 'Nour', email: 'atelier@otd.test', password: 'Whatever123', perms: ['orders'] });
     assert.equal(r.status, 400);
     assert.equal((await nour.get('/seller/orders')).status, 200);
+  });
+});
+
+describe('second bug hunt (December 2026)', () => {
+  let db;
+  before(async () => {
+    db = await mongoose.createConnection(process.env.MONGODB_URI ?? 'mongodb://localhost:27017/otd_test').asPromise();
+  });
+  after(() => db?.close());
+  const oid = (s) => new mongoose.Types.ObjectId(s);
+
+  /** A new approved brand, signed in as its owner. */
+  async function brand(storeName = { en: `Brand ${uniq()}`, ar: '' }) {
+    const c = await freshCustomer();
+    const nationalIdFile = (await c.upload('private')).data.url;
+    const s = await c.ok('POST', '/sellers/apply', { storeName, ownerName: 'Test Owner', phone: '01001234567', email: c.email, businessAddress: '1 Test Street, Cairo', nationalIdFile, instapayHandle: 'test@instapay' });
+    await admin.ok('POST', `/admin/sellers/${s._id}/approve`, {});
+    await c.login({ identifier: c.email, password: 'Shopper123!' });
+    return Object.assign(c, { sellerId: s._id });
+  }
+  /** Owes 100 EGP on an invoice that was due a month ago. */
+  async function overdue(sellerId) {
+    const at = new Date(Date.now() - 30 * 86_400_000);
+    const inv = await db.collection('invoices').insertOne({ seller: oid(sellerId), number: `INV-T${uniq()}`, periodStart: at, periodEnd: at, openingBalance: 0, periodTotal: 100_00, amountDue: 100_00, paid: 0, dueAt: at, status: 'DUE', remindersSent: [], createdAt: at, updatedAt: at, __v: 0 });
+    await db.collection('ledgers').insertOne({ seller: oid(sellerId), type: 'COMMISSION', amount: 100_00, invoice: inv.insertedId, createdAt: at, updatedAt: at });
+  }
+  const statusOf = async (id) => (await admin.ok('GET', `/admin/sellers/${id}`)).status;
+
+  it('paying an overdue invoice does not reopen a store an admin suspended for another reason', async () => {
+    const b = await brand();
+    await overdue(b.sellerId);
+    await admin.ok('POST', '/admin/finance/enforce');
+    assert.equal(await statusOf(b.sellerId), 'SUSPENDED');
+    await admin.ok('POST', `/admin/sellers/${b.sellerId}/suspend`, { reason: 'Counterfeit goods' });
+    await admin.ok('POST', '/admin/finance/cash', { seller: b.sellerId, amount: 100_00, receiptNo: 'R1' });
+    assert.equal(await statusOf(b.sellerId), 'SUSPENDED');
+  });
+
+  it('a store suspended again for the same invoice is told again', async () => {
+    const b = await brand();
+    await overdue(b.sellerId);
+    for (let i = 0; i < 2; i++) {
+      await admin.ok('POST', '/admin/finance/enforce');
+      assert.equal(await statusOf(b.sellerId), 'SUSPENDED');
+      const told = (await b.ok('GET', '/notifications')).items.filter((n) => /suspended for unpaid/.test(n.title.en));
+      assert.equal(told.length, i + 1);
+      await admin.ok('POST', `/admin/sellers/${b.sellerId}/reactivate`, {});
+    }
+    await admin.ok('POST', '/admin/finance/cash', { seller: b.sellerId, amount: 100_00, receiptNo: 'R2' });
+  });
+
+  it('hiding and unhiding a product that was never approved does not publish it', async () => {
+    const p = await nour.ok('POST', '/seller/products', productBody());
+    assert.equal(p.status, 'PENDING');
+    await admin.ok('POST', `/admin/products/${p._id}/hide`, {});
+    assert.equal((await admin.ok('POST', `/admin/products/${p._id}/unhide`, {})).status, 'PENDING');
+    const live = await liveProduct();
+    await admin.ok('POST', `/admin/products/${live._id}/hide`, {});
+    assert.equal((await admin.ok('POST', `/admin/products/${live._id}/unhide`, {})).status, 'LIVE');
+  });
+
+  it('legal pages can be as long as real terms are', async () => {
+    const body = { en: 'Terms and conditions. '.repeat(1500), ar: 'الشروط والأحكام. '.repeat(3000) };
+    const r = await admin.post('/admin/pages', { slug: 'long-page', title: { en: 'Long', ar: 'طويل' }, body });
+    assert.equal(r.status, 201);
+    assert.equal((await g.ok('GET', '/pages/long-page')).body.ar, body.ar);
+    await admin.ok('DELETE', '/admin/pages/long-page');
+  });
+
+  it('brands and products named in Arabic only are named everywhere', async () => {
+    const name = `متجر ${uniq()}`;
+    const b = await brand({ en: '', ar: name });
+    const p = await liveProduct(b, { title: { en: '', ar: 'قميص' } });
+    assert.ok((await b.ok('GET', '/notifications')).items.some((n) => n.title.en.includes('قميص')));
+    await order(await shopper(), [line(p)]);
+    const report = await admin.ok('GET', '/admin/reports/sales?by=seller');
+    assert.ok(report.rows.some((r) => r[0] === name));
+  });
+
+  it('customers are not shown what the brand pays OTD, nor internal notes', async () => {
+    const c = await shopper();
+    const placed = await order(c, [line(await liveProduct())]);
+    const sub = placed.subOrders[0];
+    await admin.ok('POST', `/admin/orders/${sub._id}/note`, { note: 'Internal: watch this customer' });
+    await deliver(nour, sub);
+    const seen = JSON.stringify(await c.ok('GET', `/orders/${placed.number}`));
+    assert.doesNotMatch(seen, /commission|watch this customer/);
+    const other = (await order(c, [line(await liveProduct())])).subOrders[0];
+    assert.doesNotMatch(JSON.stringify(await c.ok('POST', `/orders/sub/${other._id}/cancel`, { reason: 'Changed my mind' })), /commission/);
+  });
+
+  it('names cannot be blank or only spaces', async () => {
+    const blank = { en: ' ', ar: '' };
+    assert.equal((await nour.patch('/sellers/me', { storeName: blank })).status, 400);
+    assert.equal((await admin.post('/admin/categories', { departments: ['WOMEN'], name: blank })).status, 400);
+    assert.equal((await admin.post('/admin/governorates', { name: blank, shippingFee: 1, etaDays: 1 })).status, 400);
+    assert.equal((await nour.post('/seller/products', productBody({ title: blank }))).status, 400);
+    assert.equal((await client().post('/auth/register', { name: '   ', email: `sp${uniq()}@otd.test`, phone: '01099999999', password: 'Shopper123!' })).status, 400);
+  });
+
+  it('an account is a brand or an admin, never both', async () => {
+    const c = await freshCustomer();
+    const nationalIdFile = (await c.upload('private')).data.url;
+    const application = { storeName: { en: `Both ${uniq()}`, ar: '' }, ownerName: 'Both Ways', phone: '01001234567', email: c.email, businessAddress: '1 Test Street, Cairo', nationalIdFile, instapayHandle: 'both@instapay' };
+    await c.ok('POST', '/sellers/apply', application);
+    assert.equal((await admin.post('/admin/admins', { name: 'Both', email: c.email, password: 'Whatever123', perms: ['orders'] })).status, 400);
+    const file = (await admin.upload('private')).data.url;
+    assert.equal((await admin.post('/sellers/apply', { ...application, nationalIdFile: file })).status, 400);
+  });
+
+  it('a decimal price filter keeps the product at exactly that price', async () => {
+    const p = await liveProduct(nour, { price: 19_99 });
+    const found = await g.ok('GET', `/products?maxPrice=19.99&minPrice=19.99&limit=48`);
+    assert.ok(found.items.some((x) => x._id === p._id));
+  });
+
+  it('a renamed category is searchable by its new name', async () => {
+    const c = await admin.ok('POST', '/admin/categories', { departments: ['WOMEN'], name: { en: `Old${uniq()}`, ar: '' } });
+    const p = await liveProduct(nour, { category: c._id });
+    const name = `Renamed${uniq()}`;
+    await admin.ok('PUT', `/admin/categories/${c._id}`, { departments: ['WOMEN'], name: { en: name, ar: '' } });
+    assert.deepEqual((await g.ok('GET', `/products?q=${name}`)).items.map((x) => x._id), [p._id]);
+  });
+
+  it('a second verification email is not sent within a minute', async () => {
+    const c = await freshCustomer();
+    const sent = async () => db.collection('mails').countDocuments({ to: c.email });
+    const before = await sent();
+    await c.ok('POST', '/auth/resend-verify');
+    assert.equal(await sent(), before);
+    await db.collection('users').updateOne({ email: c.email }, { $set: { verifySentAt: new Date(Date.now() - 61_000) } });
+    await c.ok('POST', '/auth/resend-verify');
+    assert.equal(await sent(), before + 1);
+  });
+
+  it('commission invoices are dated in the reader’s language, and ask for money only when some is due', async () => {
+    const [owes, credit] = [await brand(), await brand()];
+    await db.collection('users').updateOne({ email: owes.email }, { $set: { locale: 'ar' } });
+    await admin.ok('POST', '/admin/finance/adjust', { seller: owes.sellerId, amount: 50_00, note: 'Test charge' });
+    await admin.ok('POST', '/admin/finance/adjust', { seller: credit.sellerId, amount: -50_00, note: 'Test credit' });
+    await admin.ok('POST', '/admin/finance/run-billing');
+    const mail = async (c) => (await db.collection('mails').findOne({ to: c.email, subject: /INV-/ })).html;
+    assert.doesNotMatch(await mail(owes), /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} /);
+    assert.doesNotMatch(await mail(credit), /Pay by InstaPay/);
+  });
+
+  it('blocking an account that does not exist is a 404', async () => {
+    assert.equal((await admin.post('/admin/users/000000000000000000000000/block', { blocked: true })).status, 404);
   });
 });
