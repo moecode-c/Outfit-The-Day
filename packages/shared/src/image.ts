@@ -13,12 +13,12 @@ export const WIDTHS = [400, 800, 1600] as const;
 export type Width = (typeof WIDTHS)[number];
 
 const UPLOAD = /^\/uploads\/([0-9a-f-]{36})\.(webp|jpg|png|avif)$/;
-const PICSUM = /^(https:\/\/picsum\.photos\/seed\/[^/]+\/)(\d+)\/(\d+)(.*)$/;
+const PICSUM = /^(https:\/\/picsum\.photos\/seed\/[^/]+\/)(\d{1,5})\/(\d{1,5})(\D.*)?$/;
 
 /** URL of `src` at roughly `width` CSS pixels wide (the full image when omitted). */
 export function imgUrl(src: string | null | undefined, width?: Width, uploads = '/uploads'): string {
   if (!src) return '';
-  const base = uploads.replace(/\/+$/, '');
+  const base = uploads.endsWith('/') ? uploads.slice(0, -1) : uploads;
   const up = UPLOAD.exec(src);
   if (up) {
     const [, id, ext] = up;
@@ -28,7 +28,7 @@ export function imgUrl(src: string | null | undefined, width?: Width, uploads = 
   const pic = PICSUM.exec(src);
   if (pic) {
     const [, head, w, h, tail] = pic;
-    return `${head}${width}/${Math.round((width * Number(h)) / Number(w))}${tail}`;
+    return `${head}${width}/${Math.round((width * Number(h)) / Number(w))}${tail ?? ''}`;
   }
   if (src.startsWith('https://images.unsplash.com/')) {
     try {

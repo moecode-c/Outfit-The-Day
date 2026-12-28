@@ -3,11 +3,11 @@
 //   node e2e/run.mjs [words]   only tests whose name contains these words
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { adb, all, APP, capture, gone, hideKeyboard, launch, open, OUT, problems, screen, see, sh, sleep, stop, tap, type } from './device.mjs';
+import { adb, addPhoto, all, APP, capture, gone, hideKeyboard, launch, open, OUT, problems, screen, see, sh, sleep, stop, tap, type } from './device.mjs';
 
 process.env.API ??= 'http://localhost:4000/api';
 if (!/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(process.env.API)) throw new Error('These tests create orders: only run them against a local API.');
-const { as, USERS } = await import('../../api/test/integration/client.mjs'); // the seed's demo accounts
+const { as, freshCustomer, USERS } = await import('../../api/test/integration/client.mjs'); // the seed's demo accounts
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -19,9 +19,10 @@ const assert = (ok, message) => {
 const list = (x) => x.items ?? x;
 
 async function signIn(who) {
+  const user = typeof who === 'string' ? USERS[who] : who;
   open('/login');
-  await type('identifier', USERS[who].identifier);
-  await type('password', USERS[who].password);
+  await type('identifier', user.identifier);
+  await type('password', user.password);
   await hideKeyboard();
   await tap('sign-in');
   await gone('sign-in');
@@ -200,6 +201,72 @@ test('a customer can delete their account from the phone', async () => {
   await tap('sign-in');
   await sleep(2500);
   await see('sign-in'); // refused: the account no longer exists
+});
+
+let paid; // the order of the next test, which the seller then handles
+test('a new shopper uses a coupon and sends an InstaPay proof', async () => {
+  const c = await freshCustomer();
+  const gov = list(await c.ok('GET', '/geo/governorates'))[0];
+  await c.ok('POST', '/account/addresses', { fullName: 'Test Shopper', phone: '01012345678', governorate: gov._id, city: 'Nasr City', area: 'Zone 1', street: '9 Abbas El Akkad', building: '3' });
+  const n = await as('nour');
+  const mine = list(await n.ok('GET', '/seller/products'));
+  let pick;
+  for (const p of mine) {
+    const d = await c.call('GET', `/products/${p.slug}`);
+    if (d.status !== 200) continue; // not on sale
+    const v = (d.data.product ?? d.data).variants?.find((x) => x.stock > 2);
+    if (v) { pick = { slug: p.slug, size: v.size }; break; }
+  }
+  addPhoto(path.join(OUT, '../assets/images/splash.png'));
+  await reset();
+  await signIn({ identifier: c.email, password: 'Shopper123!' });
+  open(`/p/${pick.slug}`);
+  await tap('add-to-bag');
+  await tap(`size-${pick.size}`);
+  if (all('add-to-bag').length && !all('view-bag').length) await tap('add-to-bag');
+  await tap('view-bag');
+  await see('coupon', { scroll: true });
+  await type('coupon', 'WELCOME10');
+  sh('input keyevent 66');
+  await see(/WELCOME10/);
+  await gone('coupon');
+  await hideKeyboard();
+  await tap('checkout');
+  await see('checkout-total', { timeout: 20_000 });
+  await tap('continue');
+  await tap(/InstaPay/i);
+  await tap('continue');
+  await see(/WELCOME10/, { scroll: true });
+  await tap('place-order');
+  await see('order-placed', { timeout: 20_000 });
+  const order = await c.ok('GET', `/orders/${list(await c.ok('GET', '/orders'))[0].number}`);
+  assert(order.totals.coupon > 0, 'the coupon must count');
+  await tap('file-input', { scroll: true });
+  await tap('source-photos');
+  await tap(/^Photo taken|otd-proof/i, { timeout: 20_000 });
+  if (all(/^(Done|Add)$/).length) await tap(/^(Done|Add)$/);
+  await gone(/Uploading/i, 20_000);
+  await type('proof-ref', 'REF20261234');
+  await hideKeyboard();
+  await tap('submit-proof', { scroll: true });
+  await gone('submit-proof', 20_000);
+  paid = (await c.ok('GET', `/orders/${order.number}`)).subOrders[0];
+  assert(paid.paymentStatus === 'PROOF_SUBMITTED', `the proof must have arrived, not ${paid.paymentStatus}`);
+});
+
+test('a seller checks the InstaPay payment and prints the packing slip', async () => {
+  assert(paid, 'needs the test before it');
+  await reset();
+  await signIn('nour');
+  open(`/seller/orders/${paid._id}`);
+  await tap('confirm-payment', { scroll: true });
+  await gone('confirm-payment', 20_000);
+  const s = await (await as('nour')).ok('GET', `/seller/orders/${paid._id}`);
+  assert(s.paymentStatus === 'CONFIRMED', `the payment must be confirmed, not ${s.paymentStatus}`);
+  await tap('packing-slip');
+  await see(/Save as PDF|Select a printer/i, { timeout: 25_000 }); // Android's own print screen
+  sh('input keyevent 4');
+  await see('packing-slip');
 });
 
 const only = process.argv.slice(2).join(' ').toLowerCase();

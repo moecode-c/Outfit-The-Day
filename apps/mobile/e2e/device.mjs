@@ -86,6 +86,11 @@ export function capture(name) {
   fs.writeFileSync(`${file}.png`, execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 27 }));
   return file;
 }
+/** Puts a picture in the phone's photo library. */
+export function addPhoto(file) {
+  adb('push', file, '/sdcard/Pictures/otd-proof.png');
+  sh('content call --uri content://media --method scan_volume --arg external_primary');
+}
 /** Crashes and JavaScript errors since the last call. */
 export function problems() {
   const log = adb('logcat', '-d', '-v', 'brief', 'AndroidRuntime:E', 'ReactNativeJS:W', '*:S');

@@ -72,7 +72,7 @@ jobs:
         working-directory: apps/mobile/android
       - name: The app must be signed with the release key
         run: |
-          signer=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)
+          signer=$("$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)
           echo "$signer"
           if grep -q "Android Debug" <<< "$signer"; then echo "::error::Signed with the debug key"; exit 1; fi
         working-directory: apps/mobile/android
@@ -100,7 +100,7 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build
         run: |
-          [ -n "$EXPO_TOKEN" ] && [ -n "$EAS_PROJECT_ID" ] || { echo "::error::Set the secret EXPO_TOKEN and the variable EAS_PROJECT_ID"; exit 1; }
+          if [ -z "$EXPO_TOKEN" ] || [ -z "$EAS_PROJECT_ID" ]; then echo "::error::Set the secret EXPO_TOKEN and the variable EAS_PROJECT_ID"; exit 1; fi
           # The build runs on Expo's computers: pass on the addresses that are set here.
           node -e "const f='eas.json',c=JSON.parse(require('fs').readFileSync(f));for(const k of ['APP_ENV','BUILD_NUMBER','EAS_PROJECT_ID','EXPO_PUBLIC_API_URL','EXPO_PUBLIC_WEB_URL','EXPO_PUBLIC_UPLOADS_URL'])if(process.env[k])(c.build.production.env??={})[k]=process.env[k];require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
           npx --yes eas-cli@28.5.0 build --platform ios --profile production --non-interactive

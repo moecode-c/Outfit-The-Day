@@ -11,3 +11,7 @@ overrides:
   postcss: ^8.5.23
   # argon2 → cross-env → cross-spawn: GHSA-ghv9-86vm-4v8m.
   cross-spawn: ^7.1.0
+  # exceljs pins an old unzipper (GHSA-2756-j7rr-9464); it is only used to read spreadsheets, which the API never does.
+  exceljs>unzipper: ^0.12.5
+  # react-native-svg → css-select: GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr. Only its CSS module uses it, which the app never loads.
+  css-select>domutils: ^4.1.0

@@ -49,7 +49,7 @@ export default function SellerOrder() {
       title={s?.number}
       fallback="/seller/orders"
       large={s && <PageTitle sub={<T size={14} tone="muted">{date(s.createdAt, locale, true)} · {to(`method.${s.paymentMethod}`)}</T>}>{s.number}</PageTitle>}
-      right={s && <IconButton name="file" label={t('packingSlip')} onPress={print} />}
+      right={s && <IconButton name="file" label={t('packingSlip')} onPress={print} testID="packing-slip" />}
       footer={next ? <Button size="lg" full loading={act.busy && !sheet} onPress={() => (next === 'SHIPPED' ? show('ship') : void send('status', { status: next }))} testID="advance">{label[next]}</Button> : undefined}
     >
       {s && (

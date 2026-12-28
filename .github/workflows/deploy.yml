@@ -40,7 +40,7 @@ jobs:
         with: { ref: '${{ env.SHA }}' }
       - name: Settings
         run: |
-          [ -n "$SMOKE_API_URL" ] && [ -n "$SMOKE_WEB_URL" ] || { echo "::error::Set the variables PROD_API_URL and PROD_WEB_URL"; exit 1; }
+          if [ -z "$SMOKE_API_URL" ] || [ -z "$SMOKE_WEB_URL" ]; then echo "::error::Set the variables PROD_API_URL and PROD_WEB_URL"; exit 1; fi
       - name: API
         env:
           HOOK: ${{ secrets.API_DEPLOY_HOOK_URL }}

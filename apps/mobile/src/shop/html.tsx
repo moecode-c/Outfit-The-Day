@@ -27,20 +27,21 @@ export function parseHtml(html: string): HtmlBlock[] {
     }
     cur = { kind: next, n, spans: [] };
   };
-  const clean = html.replace(/<!--[^]*?-->/g, '').replace(/<(script|style)\b[^]*?<\/\1\s*>/gi, '');
-  for (const m of clean.matchAll(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>|([^<]+|<)/gi)) {
-    if (m[4] !== undefined) {
-      const text = decode(m[4].replace(/[ \t\r\n]+/g, ' '));
+  // Comments, scripts and styles match first and are skipped whole.
+  for (const m of html.matchAll(/<!--[^]*?-->|<(script|style)\b[^]*?<\/\1\s*>|<(\/?)([a-z][a-z0-9]*)\b([^>]*)>|([^<]+|<)/gi)) {
+    if (!m[3] && m[5] === undefined) continue;
+    if (m[5] !== undefined) {
+      const text = decode(m[5].replace(/[ \t\r\n]+/g, ' '));
       const last = cur.spans[cur.spans.length - 1];
       if (!text || (text === ' ' && (!last || /\s$/.test(last.text)))) continue;
       cur.spans.push({ text, bold: bold > 0, italic: italic > 0, href });
       continue;
     }
-    const end = m[1] === '/';
-    const tag = m[2].toLowerCase();
+    const end = m[2] === '/';
+    const tag = m[3].toLowerCase();
     if (tag === 'b' || tag === 'strong') bold = Math.max(0, bold + (end ? -1 : 1));
     else if (tag === 'i' || tag === 'em') italic = Math.max(0, italic + (end ? -1 : 1));
-    else if (tag === 'a') href = end ? undefined : decode(/href\s*=\s*["']?([^"'\s>]+)/i.exec(m[3])?.[1] ?? '') || undefined;
+    else if (tag === 'a') href = end ? undefined : decode(/href\s*=\s*["']?([^"'\s>]+)/i.exec(m[4])?.[1] ?? '') || undefined;
     else if (tag === 'br') cur.spans.push({ text: '\n' });
     else if (tag === 'ol') { flush('p'); count = end ? null : 0; }
     else if (tag === 'ul') { flush('p'); count = null; }
