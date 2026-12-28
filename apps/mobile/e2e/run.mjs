@@ -232,6 +232,25 @@ test('a customer can delete their account from the phone', async () => {
   await see('sign-in'); // refused: the account no longer exists
 });
 
+/** Picks the test picture in whichever picker this Android version has. */
+async function choosePhoto() {
+  const photo = /Photo taken|otd-proof/i;
+  await see(photo, { timeout: 20_000 });
+  let seen = [];
+  for (let i = 0; i < 6; i++) {
+    await sleep(1500); // older pickers move the pictures while they load
+    seen = all(photo);
+    if (!seen.length) return;
+    // They also name the picture on the small preview button in its corner: the picture is below and beside it.
+    const item = seen.find((n) => !/preview/i.test(n.text)) ?? { x: seen[0].x - 130, y: seen[0].y + 150 };
+    sh(`input tap ${item.x} ${item.y}`);
+    await sleep(1000);
+    if (all(/^(Done|Add)/).length) await tap(/^(Done|Add)/); // newer pickers ask to confirm
+  }
+  await sleep(1500);
+  assert(!all(photo).length, `the picture cannot be picked: ${JSON.stringify(seen)}`);
+}
+
 let paid; // the order of the next test, which the seller then handles
 test('a new shopper uses a coupon and sends an InstaPay proof', async () => {
   const c = await freshCustomer();
@@ -272,13 +291,7 @@ test('a new shopper uses a coupon and sends an InstaPay proof', async () => {
   assert(order.totals.coupon > 0, 'the coupon must count');
   await tap('file-input', { scroll: true });
   await tap('source-photos');
-  const photo = /Photo taken|otd-proof/i;
-  const first = await see(photo, { timeout: 20_000 });
-  // Older pickers also name the picture on the small preview button in its corner: the picture is below and beside it.
-  const item = all(photo).find((n) => !/preview/i.test(n.text)) ?? { x: first.x - 130, y: first.y + 150 };
-  sh(`input tap ${item.x} ${item.y}`);
-  await sleep(800);
-  if (all(/^(Done|Add)$/).length) await tap(/^(Done|Add)$/);
+  await choosePhoto();
   await gone(/Uploading/i, 20_000);
   await see('proof-ref', { scroll: true });
   await type('proof-ref', `REF${Date.now()}`); // a reference can be used only once
@@ -309,6 +322,11 @@ const scales = ['window_animation_scale', 'transition_animation_scale', 'animato
 const old = scales.map((s) => sh(`settings get global ${s}`).trim());
 scales.forEach((s) => sh(`settings put global ${s} 0`));
 sh('cmd uimode night no');
+// A freshly started emulator answers before its network is up.
+for (let i = 0; i < 30; i++) {
+  if (/ 0% packet loss/.test(sh('ping -c 1 -W 1 10.0.2.2 || true'))) break;
+  await sleep(1000);
+}
 adb('logcat', '-c');
 if (only) launch();
 let failed = 0;
