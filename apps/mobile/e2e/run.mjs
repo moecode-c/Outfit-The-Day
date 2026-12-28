@@ -243,7 +243,13 @@ async function choosePhoto() {
     if (!seen.length) return;
     // They also name the picture on the small preview button in its corner: the picture is below and beside it.
     const item = seen.find((n) => !/preview/i.test(n.text)) ?? { x: seen[0].x - 130, y: seen[0].y + 150 };
-    sh(`input tap ${item.x} ${item.y}`);
+    // The picker of Android 11 can ignore adb's instant tap: then try a finger-long press, then the keyboard.
+    if (i % 3 === 0) sh(`input tap ${item.x} ${item.y}`);
+    else if (i % 3 === 1) sh(`input swipe ${item.x} ${item.y} ${item.x} ${item.y} 120`);
+    else {
+      for (let k = 0; k < 12 && !all(photo).some((n) => n.focused); k++) sh(`input keyevent ${k % 4 === 3 ? 20 : 61}`); // down, tab
+      sh('input keyevent 66');
+    }
     await sleep(1000);
     if (all(/^(Done|Add)/).length) await tap(/^(Done|Add)/); // newer pickers ask to confirm
   }

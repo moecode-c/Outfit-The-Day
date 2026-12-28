@@ -26,7 +26,7 @@ export function screen() {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map(([, a]) => {
     const get = (k) => unescape(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(a)?.[1] ?? '');
     const [x1, y1, x2, y2] = get('bounds').match(/\d+/g)?.map(Number) ?? [0, 0, 0, 0];
-    return { id: get('resource-id'), text: get('text') || get('content-desc'), enabled: get('enabled') === 'true', x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, x1, x2, h: y2 - y1 };
+    return { id: get('resource-id'), text: get('text') || get('content-desc'), enabled: get('enabled') === 'true', focused: get('focused') === 'true', x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, x1, x2, h: y2 - y1 };
   });
 }
 
