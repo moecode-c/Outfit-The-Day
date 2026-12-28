@@ -116,7 +116,7 @@ function Entry() {
           <>
             {recent.length > 0 && (
               <View style={{ gap: 6 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 8, marginBottom: 6 }}>
                   <Label tone="muted">{t('app.recent')}</Label>
                   <TextLink tone="muted" onPress={() => { setRecent([]); void save('otd-searches', []); }}>{t('shop.clear')}</TextLink>
                 </View>

@@ -47,7 +47,7 @@ export default function Login() {
         <PasswordInput label={t('password')} value={password} onChangeText={setPw} autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={() => void submit()} testID="password" />
         <ErrorText error={error} />
         <Button size="lg" full loading={busy} disabled={!identifier.trim() || !password} onPress={() => void submit()} testID="sign-in">{t('signIn')}</Button>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 18 }}>
           <TextLink tone="muted" onPress={() => router.push('/forgot')}>{t('forgot')}</TextLink>
           <TextLink onPress={() => router.replace(`/register${next ? `?next=${encodeURIComponent(next)}` : ''}`)}>{t('register')}</TextLink>
         </View>

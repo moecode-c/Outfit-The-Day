@@ -27,7 +27,7 @@ function AdminCoupons() {
             <T>{c.type === 'PERCENT' ? `${c.value}%` : money(c.value, locale)}{c.maxDiscount ? ` · ≤ ${money(c.maxDiscount, locale)}` : ''}</T>
             <T size={13.5} tone="muted">{c.scope === 'GLOBAL' ? t('global') : c.sellers.map((s: any) => tx(s.storeName, locale)).join(', ')}</T>
             <T size={13.5} tone="muted">{t('used')}: {c.usedCount}{c.usageLimit ? ` / ${c.usageLimit}` : ''}{c.startsAt || c.endsAt ? ` · ${c.startsAt ? date(c.startsAt, locale) : '…'} – ${c.endsAt ? date(c.endsAt, locale) : '…'}` : ''}</T>
-            <View style={{ flexDirection: 'row', gap: 22, marginTop: 4 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 14, marginTop: 4 }}>
               <TextLink onPress={() => setEditing(c)}>{tc('edit')}</TextLink>
               <TextLink tone="muted" onPress={() => attempt(async () => { if (await confirm(`${tc('delete')} ${c.code}?`, { yes: tc('delete'), no: tc('cancel') })) { await del(`/admin/coupons/${c._id}`); await list.reload(); } })}>{tc('delete')}</TextLink>
             </View>

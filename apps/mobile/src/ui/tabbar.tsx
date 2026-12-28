@@ -43,7 +43,7 @@ export function TabBar({ tabs, state, onOpen }: { tabs: TabDef[]; state: { index
                 <Icon name={t.icon} size={22} color={on ? c.ink : c.muted} stroke={on ? 1.7 : 1.2} />
                 {!!t.badge && <View style={[s.badge, { backgroundColor: c.ink }]}><T size={9} weight={600} tone="canvas" style={{ lineHeight: 15 }}>{t.badge > 99 ? '99+' : t.badge}</T></View>}
               </View>
-              <Label size={9} tone={on ? 'ink' : 'muted'} numberOfLines={1} style={{ letterSpacing: 0.9 }}>{t.label}</Label>
+              <Label size={9} tone={on ? 'ink' : 'muted'} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} center maxFontSizeMultiplier={1.15} style={{ letterSpacing: 0.7, alignSelf: 'stretch', marginHorizontal: 2 }}>{t.label}</Label>
             </Tap>
           </View>
         );

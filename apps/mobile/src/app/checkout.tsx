@@ -2,7 +2,7 @@ import { money, tx } from '@otd/shared';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import { FadeIn } from 'react-native-reanimated';
 import { api, ApiError, post } from '@/lib/api';
 import { useAction, useLoad } from '@/lib/hooks';
 import { useLocale, useTranslations } from '@/lib/i18n';
@@ -12,7 +12,7 @@ import { AddressSheet, AddressText } from '@/shop/address';
 import { useGuard } from '@/shop/auth';
 import { minus, Sum, usePricedBag } from '@/shop/bag';
 import { useConfig } from '@/shop/data';
-import { Button, Display, Empty, ErrorText, Failed, hair, Icon, Img, Label, ListSkeleton, Radio, Screen, Spinner, success, T, Tap, TextLink } from '@/ui';
+import { Appear, Button, Display, Empty, ErrorText, Failed, hair, Icon, Img, Label, ListSkeleton, Radio, Screen, Spinner, success, T, Tap, TextLink } from '@/ui';
 
 type Step = 0 | 1 | 2;
 
@@ -98,12 +98,12 @@ export default function Checkout() {
         {steps.map((x, i) => (
           <Tap key={x} style={{ flex: 1, gap: 9 }} disabled={i > step} onPress={() => go(i as Step)} hitSlop={8} accessibilityLabel={`${ta('step', { n: i + 1, total: 3 })}, ${x}`} accessibilityState={{ selected: i === step }}>
             <View style={{ height: 2, backgroundColor: i <= step ? c.ink : c.line }} />
-            <Label size={9} tone={i === step ? 'ink' : 'muted'} numberOfLines={1} style={{ letterSpacing: 0.8 }}>{x}</Label>
+            <Label size={9} tone={i === step ? 'ink' : 'muted'} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={{ letterSpacing: 0.8 }}>{x}</Label>
           </Tap>
         ))}
       </View>
 
-      <Animated.View key={step} entering={FadeIn.duration(260)} style={{ gap: 24 }}>
+      <Appear key={step} entering={FadeIn.duration(260)} style={{ gap: 24 }}>
         <Display size={34}>{steps[step]}</Display>
         {step === 0 && (
           !addresses.data ? (addresses.error ? <Failed error={addresses.error} onRetry={addresses.retry} /> : <ListSkeleton rows={2} />) : (
@@ -158,7 +158,7 @@ export default function Checkout() {
             <TextLink tone="muted" onPress={() => router.navigate('/bag')}>{tb('viewBag')}</TextLink>
           </View>
         )}
-      </Animated.View>
+      </Appear>
       <AddressSheet open={adding} onClose={() => setAdding(false)} onSaved={(a) => { setAdding(false); void addresses.reload().then(() => setAddressId(a._id)); }} />
     </Screen>
   );

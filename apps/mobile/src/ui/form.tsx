@@ -8,6 +8,7 @@ import { isArabic, sans } from '@/lib/fonts';
 import { countUpload, useLatest } from '@/lib/hooks';
 import { useLocale, useTranslations } from '@/lib/i18n';
 import { GUTTER, useColors } from '@/lib/theme';
+import { Appear } from './appear';
 import { Button, ErrorText, hair, Img, Spinner } from './core';
 import { Icon, type IconName } from './icon';
 import { Sheet } from './sheet';
@@ -172,7 +173,7 @@ export function Radio({ label, desc, checked, onChange, right, children }: { lab
   const c = useColors();
   return (
     <Tap haptic scale={0.99} dim={0.85} onPress={onChange} style={[s.radio, { borderColor: checked ? c.ink : c.line }]} accessibilityRole="radio" accessibilityState={{ checked }}>
-      <View style={[s.dot, { borderColor: c.ink }]}>{checked && <Animated.View entering={FadeIn.duration(160)} style={[s.dotIn, { backgroundColor: c.ink }]} />}</View>
+      <View style={[s.dot, { borderColor: c.ink }]}>{checked && <Appear entering={FadeIn.duration(160)} style={[s.dotIn, { backgroundColor: c.ink }]} />}</View>
       <View style={{ flex: 1, gap: 3 }}>
         {typeof label === 'string' ? <T size={15} weight={500}>{label}</T> : label}
         {typeof desc === 'string' ? <T size={13.5} tone="muted">{desc}</T> : desc}
@@ -370,13 +371,13 @@ export function ImagesInput({ value, onChange, max = 12, visibility = 'public' }
     <View style={{ gap: 10, marginTop: 8 }}>
       <View style={s.photos}>
         {value.map((src, i) => (
-          <Animated.View key={src + i} layout={LinearTransition}>
+          <Appear key={src + i} layout={LinearTransition}>
             <Tap onPress={() => setPicked(picked === i ? null : i)} accessibilityLabel={`${i + 1}`}>
               {visibility === 'private' ? <View style={[s.photo, s.center, { backgroundColor: c.wash }]}><Icon name="check" /></View> : <Img src={src} w={84} style={s.photo} />}
               {picked === i && <View style={[StyleSheet.absoluteFill, { borderWidth: 2, borderColor: c.ink }]} />}
               {i === 0 && max > 1 && visibility === 'public' && <View style={[s.first, { backgroundColor: c.ink }]}><T size={9} tone="canvas" weight={600} style={{ lineHeight: 14 }}>1</T></View>}
             </Tap>
-          </Animated.View>
+          </Appear>
         ))}
         {left > 0 && (
           <Tap disabled={p.busy} onPress={p.open} accessibilityLabel={t('upload')} style={[s.photo, s.center, { borderWidth: 1, borderStyle: 'dashed', borderColor: c.subtle }]} testID="add-photo">

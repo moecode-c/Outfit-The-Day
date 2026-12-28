@@ -35,7 +35,7 @@ export default function SellerProducts() {
               <Price price={p.effectivePrice ?? p.price} original={p.onSale ? p.price : undefined} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><ProductStatus s={p.status} /><T size={13} tone={p.totalStock === 0 ? 'danger' : 'muted'}>{t('stock')}: {p.totalStock}</T></View>
               {p.status === 'REJECTED' && !!p.statusReason && <T size={12.5} tone="danger">{p.statusReason}</T>}
-              <View style={{ flexDirection: 'row', gap: 20, marginTop: 4 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 14, marginTop: 4 }}>
                 <TextLink onPress={() => setStockFor(p)}>{t('quickStock')}</TextLink>
                 <TextLink tone="muted" onPress={() => attempt(async () => { if (await confirm(`${tc('delete')}?`, { text: tx(p.title, locale), yes: tc('delete'), no: tc('cancel') })) { await del(`/seller/products/${p._id}`); await list.reload(); } })}>{tc('delete')}</TextLink>
               </View>

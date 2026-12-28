@@ -25,7 +25,7 @@ function AdminContent() {
   const items = q.data?.tab === tab ? q.data.items : null; // never the last tab's rows under this tab's name
   const remove = (path: string, name: string) => attempt(async () => { if (await confirm(`${tc('delete')}?`, { text: name, yes: tc('delete'), no: tc('cancel') })) { await del(path); await q.reload(); } });
   const w = (width - GUTTER * 2 - 12) / 2;
-  const links = (x: any, path: string) => <View style={{ flexDirection: 'row', gap: 22, marginTop: 4 }}><TextLink onPress={() => setEditing(x)}>{tc('edit')}</TextLink><TextLink tone="muted" onPress={() => remove(path, tx(x.title, locale))}>{tc('delete')}</TextLink></View>;
+  const links = (x: any, path: string) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 14, marginTop: 4 }}><TextLink onPress={() => setEditing(x)}>{tc('edit')}</TextLink><TextLink tone="muted" onPress={() => remove(path, tx(x.title, locale))}>{tc('delete')}</TextLink></View>;
   return (
     <Screen large={t('content')} fallback="/admin/more" right={tab !== 'looks' ? <IconButton name="plus" label={tab === 'banners' ? t('newBanner') : tc('add')} onPress={() => setEditing({})} /> : undefined}>
       <Tabs value={tab} onChange={(v) => { setEditing(null); setTab(v); }} options={[{ value: 'banners', label: t('banners') }, { value: 'pages', label: t('pages') }, { value: 'looks', label: t('looks') }]} />

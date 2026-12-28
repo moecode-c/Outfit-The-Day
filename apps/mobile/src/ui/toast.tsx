@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
+import { FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/lib/theme';
+import { Appear } from './appear';
 import { Label } from './text';
 
 type Item = { id: number; m: string };
@@ -34,9 +35,9 @@ export function Toaster({ bottom = 74 }: { bottom?: number }) {
   return (
     <View pointerEvents="none" style={[s.wrap, { bottom: insets.bottom + bottom }]}>
       {items.map((t) => (
-        <Animated.View key={t.id} entering={FadeInDown.duration(260)} exiting={FadeOut.duration(200)} layout={LinearTransition} style={[s.toast, { backgroundColor: c.ink }]} accessibilityLiveRegion="polite">
+        <Appear key={t.id} entering={FadeInDown.duration(260)} exiting={FadeOut.duration(200)} layout={LinearTransition} style={[s.toast, { backgroundColor: c.ink }]} accessibilityLiveRegion="polite">
           <Label tone="canvas" center>{t.m}</Label>
-        </Animated.View>
+        </Appear>
       ))}
     </View>
   );

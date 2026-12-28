@@ -13,7 +13,7 @@ import { open } from '@/lib/links';
 import { GUTTER, useColors } from '@/lib/theme';
 import { useConfig } from '@/shop/data';
 import { ProductGrid, Rail } from '@/shop/product-card';
-import { Button, Display, Failed, hair, HEADER, Icon, IconButton, Img, Label, Refresh, Skeleton, T, Tap, TextLink } from '@/ui';
+import { Appear, Button, Display, Failed, hair, HEADER, Icon, IconButton, Img, Label, Refresh, Skeleton, T, Tap, TextLink } from '@/ui';
 
 const DEPT_PHOTOS = [
   ['women', '1779398645672-14d75d0a28e9'],
@@ -58,7 +58,7 @@ export default function Home() {
       <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} refreshControl={<Refresh refreshing={home.refreshing} onRefresh={() => void home.refresh()} />} testID="home">
         <Hero y={y} height={heroH} image={hero?.image}>
           {d && (
-            <Animated.View entering={FadeInDown.duration(700).delay(150)} style={{ gap: 14 }}>
+            <Appear entering={FadeInDown.duration(700).delay(150)} style={{ gap: 14 }}>
               <Label tone="white" style={{ opacity: 0.85 }}>{tx(hero?.kicker, locale) || t('hero.kicker')}</Label>
               <Display italic tone="white" size={60} style={locale === 'ar' ? undefined : { lineHeight: 60 }}>{tx(hero?.title, locale) || t('hero.title')}</Display>
               <T tone="white" size={15.5} style={{ opacity: 0.88, maxWidth: 320 }}>{tx(hero?.subtitle, locale) || t('hero.subtitle')}</T>
@@ -68,7 +68,7 @@ export default function Home() {
                   <Tap onPress={() => open(ctas[1][0])} style={s.ghost}><Label tone="white">{ctas[1][1]}</Label></Tap>
                 )}
               </View>
-            </Animated.View>
+            </Appear>
           )}
         </Hero>
 

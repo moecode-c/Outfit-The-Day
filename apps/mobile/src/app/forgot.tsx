@@ -27,7 +27,7 @@ export default function Forgot() {
         <View style={{ gap: 22 }}>
           <Notice>{t('linkSent', { email: sentTo })}</Notice>
           <T size={14} tone="muted">{t('checkSpam')}</T>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 8 }}>
             <TextLink onPress={toLogin}>{t('backToSignIn')}</TextLink>
             <TextLink tone="muted" onPress={() => setSentTo(null)}>{t('tryAgain')}</TextLink>
           </View>

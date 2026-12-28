@@ -100,7 +100,7 @@ export function BagLine({ l }: { l: any }) {
           <T size={13} tone="muted">{tx(l.colorName, locale)} · {l.size}</T>
           {l.issue && <T size={12.5} tone="danger">{l.issue === 'LOW_STOCK' ? t('lowStock', { n: l.stock }) : l.issue === 'OUT_OF_STOCK' ? t('outOfStock') : t('unavailable')}</T>}
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, rowGap: 6 }}>
           {gone ? <View /> : <Stepper small qty={l.qty} max={Math.min(MAX_QTY, l.stock)} onChange={(n) => bag.setQty(l.variant, n)} />}
           <Price price={l.price * qty} original={l.onSale ? l.original * qty : undefined} size={14.5} />
         </View>

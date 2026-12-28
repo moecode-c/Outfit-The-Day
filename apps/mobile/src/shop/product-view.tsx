@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocale, useTranslations } from '@/lib/i18n';
 import { MAX_QTY } from '@/lib/store';
 import { useColors } from '@/lib/theme';
-import { hair, Icon, IconButton, Img, Label, Sheet, T, Tap } from '@/ui';
+import { Appear, hair, Icon, IconButton, Img, Label, Sheet, T, Tap } from '@/ui';
 
 /* ───────── What is being bought ───────── */
 export function useSelection(p: any) {
@@ -230,7 +230,7 @@ export function Accordion({ title, children, open: first = false }: { title: str
         <Label>{title}</Label>
         <Icon name={open ? 'minus' : 'plus'} size={16} />
       </Tap>
-      {open && <Animated.View entering={FadeIn.duration(220)} style={{ paddingBottom: 22 }}>{children}</Animated.View>}
+      {open && <Appear entering={FadeIn.duration(220)} style={{ paddingBottom: 22 }}>{children}</Appear>}
     </View>
   );
 }

@@ -89,7 +89,7 @@ function SubOrder({ s, order, reload }: { s: any; order: any; reload: () => Prom
           <View key={i._id} style={{ flexDirection: 'row', gap: 16, paddingVertical: 14, borderTopWidth: hair, borderColor: c.line }}>
             <Img src={i.image} w={74} ratio={3 / 4} />
             <View style={{ flex: 1, gap: 3 }}>
-              <T size={14.5} numberOfLines={2}>{tx(i.title, locale)}</T>
+              <T size={14.5} numberOfLines={3}>{tx(i.title, locale)}</T>
               <T size={13} tone="muted">{tx(i.colorName, locale)} · {i.size} · ×{i.qty}</T>
               {i.returnedQty > 0 && <T size={12.5} tone="muted">{tr('status.REFUNDED')}: {i.returnedQty}</T>}
               {!i.returnable && <T size={12.5} tone="muted">{tr('notReturnable')}</T>}

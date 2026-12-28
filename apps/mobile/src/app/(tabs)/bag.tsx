@@ -63,7 +63,7 @@ export default function Bag() {
           <View style={{ borderWidth: 1, borderColor: c.line, padding: 18, gap: 14 }}>
             {data.coupon || (bag.coupon && data.couponError) ? (
               <View style={{ gap: 8 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 8 }}>
                   <Label>{t('coupon')} · {data.coupon?.code ?? bag.coupon}</Label>
                   <TextLink tone="muted" onPress={() => { bag.setCoupon(undefined); setCode(''); }}>{t('removeCoupon')}</TextLink>
                 </View>

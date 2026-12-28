@@ -7,6 +7,13 @@ import { adb, addPhoto, all, APP, capture, gone, hideKeyboard, launch, open, OUT
 
 process.env.API ??= 'http://localhost:4000/api';
 if (!/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(process.env.API)) throw new Error('These tests create orders: only run them against a local API.');
+// adb calls block this process, so it does not notice that the API closed an idle connection. A short pause
+// before each request lets it, instead of sending the request into a dead connection.
+const send = globalThis.fetch;
+globalThis.fetch = async (...a) => {
+  await sleep(50);
+  return send(...a);
+};
 const { as, freshCustomer, USERS } = await import('../../api/test/integration/client.mjs'); // the seed's demo accounts
 
 const tests = [];
@@ -41,6 +48,28 @@ test('first start shows the shop, and every tab opens', async () => {
     await tap(`tab-${t}`);
     await sleep(700);
     assert(screen().length > 5, `${t} is empty`);
+  }
+});
+
+test('with animations removed and large text, pages still show their content', async () => {
+  try {
+    sh('settings put system font_scale 1.3');
+    for (let i = 0; i < 4; i++) {
+      stop(); // the settings are read when the app starts; a skipped entrance used to hide the content now and then
+      launch();
+      await tap('tab-shop', { timeout: 40_000 });
+      await see(/^View all$/i, { timeout: 8000 });
+    }
+    const slug = list(await (await as('customer')).ok('GET', '/products?limit=1'))[0].slug;
+    open(`/p/${slug}`);
+    await see('add-to-bag');
+    open('/login');
+    await see('sign-in');
+    const width = Number(sh('wm size').match(/\d+x\d+/g).pop().split('x')[0]);
+    const cut = screen().filter((n) => n.text && n.x1 > 0 && n.x2 >= width);
+    assert(!cut.length, `past the edge: ${cut.map((n) => n.text).join(', ')}`);
+  } finally {
+    sh('settings put system font_scale 1.0');
   }
 });
 
@@ -243,10 +272,16 @@ test('a new shopper uses a coupon and sends an InstaPay proof', async () => {
   assert(order.totals.coupon > 0, 'the coupon must count');
   await tap('file-input', { scroll: true });
   await tap('source-photos');
-  await tap(/^Photo taken|otd-proof/i, { timeout: 20_000 });
+  const photo = /Photo taken|otd-proof/i;
+  const first = await see(photo, { timeout: 20_000 });
+  // Older pickers also name the picture on the small preview button in its corner: the picture is below and beside it.
+  const item = all(photo).find((n) => !/preview/i.test(n.text)) ?? { x: first.x - 130, y: first.y + 150 };
+  sh(`input tap ${item.x} ${item.y}`);
+  await sleep(800);
   if (all(/^(Done|Add)$/).length) await tap(/^(Done|Add)$/);
   await gone(/Uploading/i, 20_000);
-  await type('proof-ref', 'REF20261234');
+  await see('proof-ref', { scroll: true });
+  await type('proof-ref', `REF${Date.now()}`); // a reference can be used only once
   await hideKeyboard();
   await tap('submit-proof', { scroll: true });
   await gone('submit-proof', 20_000);

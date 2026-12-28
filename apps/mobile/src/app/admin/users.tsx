@@ -28,7 +28,7 @@ function AdminUsers() {
           <T size={13.5} tone="muted" selectable>{u.email}{u.emailVerifiedAt ? ' ✓' : ''}</T>
           <T size={13.5} tone="muted">{[u.phone, date(u.createdAt, locale)].filter(Boolean).join(' · ')}</T>
           {!!u.codFailures && <T size={13.5} tone="danger">{ta('codFailures', { n: u.codFailures })}</T>}
-          <View style={{ flexDirection: 'row', gap: 22, marginTop: 4 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 14, marginTop: 4 }}>
             <TextLink tone={u.blockedAt ? 'ink' : 'muted'} onPress={() => attempt(async () => { const word = u.blockedAt ? t('unblock') : t('block'); if (await confirm(`${word} ${u.name}?`, { yes: word, no: tc('cancel'), danger: !u.blockedAt })) await act(u, { blocked: !u.blockedAt }); })}>{u.blockedAt ? t('unblock') : t('block')}</TextLink>
             {!!u.codFailures && <TextLink onPress={() => attempt(() => act(u, { blocked: !!u.blockedAt, resetCod: true }))}>{t('resetCod')}</TextLink>}
           </View>

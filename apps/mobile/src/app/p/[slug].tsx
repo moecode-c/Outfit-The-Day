@@ -16,7 +16,7 @@ import { Swatch } from '@/shop/filters';
 import { Heart, ProductCard, ProductGrid } from '@/shop/product-card';
 import { Accordion, BrandLink, Gallery, SizeGrid, SizeGuideSheet, useSelection } from '@/shop/product-view';
 import { BagButton } from '@/shop/search-button';
-import { Badge, Button, Display, hair, Header, HEADER, IconButton, Img, Label, Notice, Price, Refresh, Screen, Sheet, Skeleton, Stars, success, T, Tap, TextLink, useBack } from '@/ui';
+import { Appear, Badge, Button, Display, hair, Header, HEADER, IconButton, Img, Label, Notice, Price, Refresh, Screen, Sheet, Skeleton, Stars, success, T, Tap, TextLink, useBack } from '@/ui';
 
 export default function ProductPage() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -108,7 +108,7 @@ function Product({ p, refreshing, refresh }: { p: any; refreshing: boolean; refr
 
           {!s.single && (
             <View style={{ gap: 12 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 8 }}>
                 <Label>{t('size')}</Label>
                 {p.sizeGuide && <TextLink tone="muted" onPress={() => setGuide(true)}>{t('sizeGuide')}</TextLink>}
               </View>
@@ -157,7 +157,7 @@ function Product({ p, refreshing, refresh }: { p: any; refreshing: boolean; refr
           </View>
           {p.reviews?.length ? p.reviews.map((r: any) => (
             <View key={r._id} style={{ paddingVertical: 20, gap: 9, borderBottomWidth: hair, borderColor: c.line }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Stars value={r.rating} /><T size={12.5} tone="muted">{date(r.createdAt, locale)}</T></View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 8 }}><Stars value={r.rating} /><T size={12.5} tone="muted">{date(r.createdAt, locale)}</T></View>
               {!!r.text && <T>{r.text}</T>}
               <Label size={9.5} tone="muted">{r.user?.name?.split(' ')[0]}</Label>
             </View>
@@ -185,12 +185,12 @@ function Product({ p, refreshing, refresh }: { p: any; refreshing: boolean; refr
         }
       />
 
-      <Animated.View entering={FadeInDown.duration(320)} onLayout={(e) => setBarH(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: c.canvas, borderTopWidth: hair, borderColor: c.line, paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: insets.bottom + 12, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+      <Appear entering={FadeInDown.duration(320)} onLayout={(e) => setBarH(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: c.canvas, borderTopWidth: hair, borderColor: c.line, paddingHorizontal: GUTTER, paddingTop: 12, paddingBottom: insets.bottom + 12, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
         <View style={{ borderWidth: 1, borderColor: c.line, height: 54, width: 54, alignItems: 'center', justifyContent: 'center' }}><Heart productId={p._id} chip /></View>
         <Button size="lg" style={{ flex: 1 }} onPress={add} disabled={s.soldOut} testID="add-to-bag">
           {s.soldOut ? t('soldOut') : s.variant || s.single ? `${t('addToBag')} · ${money(s.shown.price * s.qty, locale)}` : t('addToBag')}
         </Button>
-      </Animated.View>
+      </Appear>
 
       <Sheet open={need} onClose={() => setNeed(false)} title={t('selectSize')}>
         <View style={{ gap: 18, paddingBottom: 8 }}>
@@ -239,7 +239,7 @@ function AddedSheet({ p, v, color, onClose }: { p: any; v: any; color: any; onCl
               <T numberOfLines={2}>{tx(p.title, locale)}</T>
               <T size={13} tone="muted">{tx(color?.name, locale)} · {x.size}</T>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, rowGap: 6 }}>
               {line && <Stepper small qty={line.qty} max={Math.min(20, x.stock)} onChange={(n) => bag.setQty(x._id, n)} />}
               <Price price={x.price * (line?.qty ?? 1)} original={x.onSale ? x.original * (line?.qty ?? 1) : undefined} />
             </View>

@@ -2,12 +2,12 @@ import { tx } from '@otd/shared';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocale, useTranslations } from '@/lib/i18n';
 import { GUTTER, useColors } from '@/lib/theme';
 import { DEPTS, useCategories } from '@/shop/data';
-import { Display, hair, Icon, Img, Label, Skeleton, T, Tap } from '@/ui';
+import { Appear, Display, hair, Icon, Img, Label, Skeleton, T, Tap } from '@/ui';
 
 /** The website's menu as a screen of its own: a department, its categories, and the shortcuts. */
 export default function Shop() {
@@ -45,7 +45,7 @@ export default function Shop() {
         </View>
       </View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-        <Animated.View key={dept} entering={FadeIn.duration(260)}>
+        <Appear key={dept} entering={FadeIn.duration(260)}>
           <View style={{ borderTopWidth: hair, borderColor: c.line }}>
             {more.map(([href, label]) => (
               <Tap key={href} scale={1} dim={0.5} onPress={() => router.push(href as never)} style={[s.row, { borderColor: c.line }]}>
@@ -70,7 +70,7 @@ export default function Shop() {
               </View>
             ))}
           </View>
-        </Animated.View>
+        </Appear>
       </ScrollView>
     </View>
   );

@@ -39,7 +39,7 @@ export default function Orders() {
     <Screen load={q} large={t('orders')} skeleton={<ListSkeleton image />} fallback="/account">
       {!list.length ? <Empty icon="box" action={<Button onPress={() => router.navigate('/shop')}>{tb('continue')}</Button>}>{t('noOrders')}</Empty> : list.map((o) => (
         <Tap key={o._id} scale={0.99} dim={0.7} onPress={() => router.push(`/account/orders/${o.number}`)} testID="order-row" style={{ borderTopWidth: 1, borderColor: c.ink, paddingTop: 14, paddingBottom: 26, gap: 16 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 8 }}>
             <View><Label>{o.number}</Label><T size={13} tone="muted">{date(o.createdAt, locale)}</T></View>
             <T size={15} weight={600}>{money(o.totals.total, locale)}</T>
           </View>

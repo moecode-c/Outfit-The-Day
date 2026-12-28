@@ -40,7 +40,7 @@ export default function Look() {
           <BrandLink seller={l.seller} />
           <Display italic size={40}>{tx(l.title, locale)}</Display>
           {!!tx(l.description, locale) && <T tone="muted" style={{ marginTop: 6 }}>{tx(l.description, locale)}</T>}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 28, paddingBottom: 14, borderBottomWidth: 1, borderColor: c.ink }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 8, marginTop: 28, paddingBottom: 14, borderBottomWidth: 1, borderColor: c.ink }}>
             <Label>{t('viewLook')}</Label>
             <Label tone="muted">{t('pieces', { n: l.products.length })}</Label>
           </View>

@@ -75,7 +75,7 @@ function GuideSheet({ guide, onClose, onSaved }: { guide: any; onClose: () => vo
             ))}
           </View>
         </ScrollView>
-        <View style={{ flexDirection: 'row', gap: 24 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 14 }}>
           <TextLink onPress={() => setRows([...rows, cols.map(() => '')])}>{`+ ${t('addRow')}`}</TextLink>
           {cols.length < 12 && <TextLink onPress={() => { setCols([...cols, '']); setRows(rows.map((r) => [...r, ''])); }}>{`+ ${t('addColumn')}`}</TextLink>}
         </View>

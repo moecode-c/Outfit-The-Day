@@ -22,7 +22,7 @@ export default function Invoice() {
     <Screen load={q} title={t('invoice')} fallback="/account/orders" footer={o && <DownloadButton path={`/orders/${o.number}/invoice/pdf`} name={`otd-invoice-${o.number}`}>{tc('downloadPdf')}</DownloadButton>}>
       {o && (
         <View style={{ borderWidth: 1, borderColor: c.line, padding: 20, gap: 22, marginTop: 10 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: c.ink, paddingBottom: 18 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 16, rowGap: 14, borderBottomWidth: 1, borderColor: c.ink, paddingBottom: 18 }}>
             <View><Display size={36}>OTD</Display><Label size={9.5} tone="muted">Outfit The Day</Label></View>
             <View style={{ alignItems: 'flex-end', gap: 2 }}><Label>{t('invoice')}</Label><T size={13.5}>{o.number}</T><T size={13.5} tone="muted">{date(o.createdAt, locale)}</T></View>
           </View>

@@ -69,7 +69,7 @@ function AdminFinance() {
                 <Card key={b._id}>
                   <Row><T weight={600} style={{ flex: 1 }} onPress={can('sellers') ? () => router.push(`/admin/sellers/${b._id}`) : undefined}>{tx(b.seller?.storeName, locale)}</T>{b.seller?.status && <SellerStatus s={b.seller.status} />}</Row>
                   <T size={17} tone={b.balance > 0 ? 'ink' : 'muted'}>{signed(b.balance, locale)}</T>
-                  <View style={{ flexDirection: 'row', gap: 22 }}>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 14 }}>
                     <TextLink onPress={() => setAction({ kind: 'cash', seller: b })}>{t('recordCash')}</TextLink>
                     <TextLink onPress={() => setAction({ kind: 'adjust', seller: b })}>±</TextLink>
                   </View>
