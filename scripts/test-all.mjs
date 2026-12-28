@@ -60,7 +60,7 @@ try {
     run('lint', 'pnpm -r lint');
     run('typecheck', 'pnpm -r typecheck');
   }
-  if (stage('unit')) run('unit tests', 'pnpm test');
+  if (stage('unit')) run('unit tests (api, web, mobile)', 'pnpm test');
   if ((stage('api') || stage('e2e')) && !skipBuild) {
     run('build shared + api', 'pnpm --filter @otd/shared build && pnpm --filter api build');
   }

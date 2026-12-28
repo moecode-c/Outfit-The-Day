@@ -1,4 +1,11 @@
-export type Locale = 'en' | 'ar';
+export * from './format';
+export * from './errors';
+export * from './image';
+export * from './sizes';
+export * from './bag';
+
+import type { Locale } from './format';
+
 export type I18nText = { en: string; ar?: string };
 
 export enum Role { CUSTOMER = 'CUSTOMER', SELLER = 'SELLER', ADMIN = 'ADMIN' }
@@ -9,8 +16,6 @@ export enum SubOrderStatus {
   CANCELLED = 'CANCELLED', RETURN_REQUESTED = 'RETURN_REQUESTED', RETURNED = 'RETURNED',
 }
 
-/** Money is stored in piasters (1 EGP = 100). */
-export const toPiasters = (egp: number) => Math.round(egp * 100);
 export const formatEGP = (piasters: number, locale: Locale = 'en') =>
   new Intl.NumberFormat(locale === 'ar' ? 'ar-EG' : 'en-EG', { style: 'currency', currency: 'EGP', maximumFractionDigits: 0 })
     .format(piasters / 100);

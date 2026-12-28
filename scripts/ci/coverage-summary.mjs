@@ -3,6 +3,7 @@ import fs from 'node:fs';
 
 const suites = [
   ['API (Jest)', 'apps/api/coverage/coverage-summary.json'],
+  ['Mobile (Jest)', 'apps/mobile/coverage/coverage-summary.json'],
   ['Web (Vitest)', 'apps/web/coverage/coverage-summary.json'],
 ];
 let md = '### Unit test coverage\n\n| Suite | Lines | Statements | Functions | Branches |\n|---|---|---|---|---|\n';

@@ -154,6 +154,10 @@ test('signing out from a panel leads to the shop, not to the sign-in page', asyn
   await page.getByRole('main').getByRole('button', { name: 'Sign out' }).click();
   await page.waitForTimeout(1500);
   await expect(page).toHaveURL(/\/en\/?$/);
+  // Later, without reloading the page, a private page asks to sign in again.
+  await page.waitForTimeout(500);
+  await page.evaluate(() => (window as any).next.router.push('/en/account/orders'));
+  await expect(page).toHaveURL(/\/login\?next=/);
 });
 
 test('admins with one permission can use the pages they are given', async ({ page, browser }) => {
@@ -200,4 +204,36 @@ test('a form cannot be saved while a photo is uploading, and typing meanwhile is
   await expect(page.getByText('Uploading…')).toHaveCount(0);
   await expect(page.locator('img[src*="/uploads/"]')).toHaveCount(1);
   await expect(page.getByLabel('Colour name (EN)')).toHaveValue('Olive');
+});
+
+test('what was bought or removed on another device does not come back to the bag', async ({ page }) => {
+  const { p, v } = await buyableProduct(page.request);
+  await login(page, 'customer');
+  await api(page.request, 'PUT', '/account/cart', { items: [] });
+  const cart = async () => (await (await page.request.get('/api/account/cart')).json()).length;
+  const here = () => page.evaluate(() => JSON.parse(localStorage.getItem('otd-bag') ?? '[]').length);
+
+  // Filled as a guest: joins the saved bag.
+  await page.goto('/en');
+  await page.evaluate(([product, variant]) => {
+    localStorage.setItem('otd-bag', JSON.stringify([{ product, variant, qty: 1 }]));
+    localStorage.removeItem('otd-bag-saved');
+  }, [p._id, v._id]);
+  await page.reload();
+  await expect.poll(cart).toBe(1);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('otd-bag-saved'))).toBeTruthy();
+
+  // Bought with the phone: gone here as well.
+  await api(page.request, 'PUT', '/account/cart', { items: [] });
+  await page.reload();
+  await expect.poll(here).toBe(0);
+  await page.waitForTimeout(1000);
+  expect(await cart()).toBe(0);
+});
+
+test('sizes in the filters are in wearing order', async ({ page }) => {
+  await page.goto('/en/women');
+  const sizes = await page.getByRole('complementary').getByRole('button', { name: /^(XS|S|M|L|XL)$/ }).allTextContents();
+  expect(sizes.length).toBeGreaterThan(2);
+  expect(sizes).toEqual(['XS', 'S', 'M', 'L', 'XL'].filter((x) => sizes.includes(x)));
 });

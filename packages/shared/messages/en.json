@@ -277,7 +277,12 @@
     "currentPassword": "Current password",
     "language": "Preferred language",
     "saved": "Saved",
-    "moveToBag": "Move to bag"
+    "moveToBag": "Move to bag",
+    "deleteAccount": "Delete account",
+    "deleteTitle": "Delete your account",
+    "deleteText": "Your profile, addresses, wishlist and saved bag are erased for good and you are signed out everywhere. Past orders stay with the brands without your name, because the law requires their records.",
+    "deleteConfirm": "Enter your password to confirm",
+    "deleted": "Your account has been deleted."
   },
   "orders": {
     "order": "Order",
@@ -546,7 +551,9 @@
     "freeAbove": "Free shipping above (EGP)",
     "perGov": "Fee per governorate",
     "addZone": "Add governorate",
-    "eta": "Days"
+    "eta": "Days",
+    "returnShippingYou": "You pay return shipping (faulty or wrong item).",
+    "returnShippingCustomer": "The customer pays return shipping."
   },
   "admin": {
     "panel": "Admin",

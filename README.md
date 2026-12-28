@@ -8,7 +8,8 @@ A fashion-only, multi-vendor marketplace for Egypt with an editorial, black-and-
 |---|---|
 | `apps/web` | Next.js 15 (App Router), next-intl, Tailwind CSS, Framer Motion, Lenis |
 | `apps/api` | NestJS 11, MongoDB + Mongoose, JWT cookies, argon2, @nestjs/schedule |
-| `packages/shared` | Shared TypeScript types and enums |
+| `apps/mobile` | React Native app for Android and iPhone: Expo SDK 58, Expo Router, Reanimated |
+| `packages/shared` | Shared types and enums, the English and Arabic texts, and formatting used by the website and the app |
 
 No Docker: MongoDB runs as a local service in development and on MongoDB Atlas in production.
 
@@ -19,6 +20,7 @@ No Docker: MongoDB runs as a local service in development and on MongoDB Atlas i
 - **Customer account**: order tracking, cancelling, printable and PDF invoices, returns, reviews, addresses, notifications.
 - **Seller panel**: application and approval, store profile, products with colors × sizes, discounts, looks, size guides, order fulfilment (confirm → process → ship → deliver), InstaPay proof review, returns, a commission ledger, invoices and payments, with PDF invoices and PDF/Excel statements.
 - **Admin panel**: dashboard; approval of sellers, products and reviews; categories, coupons, orders, returns, finance and payment checks, users, admins with permissions; CMS (banners, home sections, pages); shipping zones; CSV and Excel reports; email outbox; settings.
+- **Mobile app**: every page of the website, including the seller and admin panels, as a native app on the same API. English and Arabic with right-to-left layout, light and dark.
 - **Background jobs**: InstaPay proof timeouts, flags for late returns, discount start and end, billing cycles, late-payment warnings and suspension.
 
 Status and the remaining launch work are tracked in [PLAN.md](PLAN.md#7-delivery-phases). The MVP features are built; what is left is deployment and the launch items the owner provides (legal text, domain, accounts).
@@ -56,6 +58,18 @@ pnpm dev
 
 `pnpm seed` wipes the `otd` database and recreates demo brands, products, looks, coupons and accounts: one admin, three sellers and one customer. Their logins are listed at the top of [apps/api/src/seed.ts](apps/api/src/seed.ts). They are for local use only: the command refuses to run against a database that is not on this computer. A real shop starts with `setup:prod` instead (see [Deployment](#deployment)).
 
+## Mobile app
+
+Requirements: Android Studio (SDK, an emulator, and its bundled Java), or Xcode on a Mac for the iPhone. Start the API first, then build and open the app:
+
+```bash
+pnpm --filter mobile android
+```
+
+(`ios` instead of `android` on a Mac.) After the first build, `pnpm --filter mobile dev` is enough. The app talks to port 4000 of the computer that serves it, so an emulator or a phone on the same network needs no settings; use another address with `EXPO_PUBLIC_API_URL` ([apps/mobile/.env.example](apps/mobile/.env.example)). `apps/mobile/android` and `ios` are generated from `app.config.ts`, so change the config, not those folders.
+
+Texts live in `packages/shared/messages` (website and app) and `apps/mobile/messages` (app only). Rebuild shared after changing its code: `pnpm --filter @otd/shared build`.
+
 ## Scripts (repo root)
 
 | Command | What it does |
@@ -63,13 +77,13 @@ pnpm dev
 | `pnpm dev` | Runs the web and API in watch mode |
 | `pnpm build` | Builds shared, then the API, then the web |
 | `pnpm seed` | Resets the database to the demo data |
-| `pnpm lint` / `pnpm typecheck` | ESLint and TypeScript checks for both apps |
-| `pnpm test` | Unit tests (Jest for the API, Vitest for the web) |
+| `pnpm lint` / `pnpm typecheck` | ESLint and TypeScript checks for the web, the API and the mobile app |
+| `pnpm test` | Unit tests (Jest for the API and the mobile app, Vitest for the web) |
 | `pnpm test:all` | The whole CI suite locally, against a separate `otd_test` database |
 
 ## Testing and CI
 
-Every push and pull request runs GitHub Actions: lint and type-check, unit tests, API integration tests against a real MongoDB, a 58-check full marketplace scenario, and Playwright browser tests on desktop and mobile. The browser tests include smoke, accessibility and security checks. See [TESTING.md](TESTING.md).
+Every push and pull request runs GitHub Actions: lint and type-check, unit tests, API integration tests against a real MongoDB, a 58-check full marketplace scenario, and Playwright browser tests on desktop and mobile. The browser tests include smoke, accessibility and security checks. The mobile app has unit tests, an Android release build and end-to-end tests on emulators. See [TESTING.md](TESTING.md).
 
 ## Configuration
 

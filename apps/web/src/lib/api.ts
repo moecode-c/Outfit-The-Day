@@ -97,7 +97,7 @@ export async function api<T = any>(path: string, init: RequestInit & { json?: an
 export const post = <T = any>(path: string, json?: any) => api<T>(path, { method: 'POST', json: json ?? {} });
 export const put = <T = any>(path: string, json?: any) => api<T>(path, { method: 'PUT', json });
 export const patch = <T = any>(path: string, json?: any) => api<T>(path, { method: 'PATCH', json });
-export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' });
+export const del = <T = any>(path: string, json?: any) => api<T>(path, { method: 'DELETE', json });
 
 export async function upload(file: File, visibility: 'public' | 'private' = 'public'): Promise<{ key: string; url: string }> {
   const fd = new FormData();

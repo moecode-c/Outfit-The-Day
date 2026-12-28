@@ -1,0 +1,57 @@
+# Puts main online once CI has passed: API first, then the website, then a check of the live site.
+# Off until the repository variable DEPLOY_ENABLED is "true" (see TESTING.md, "Deploying").
+name: Deploy website and API
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  deploy:
+    name: Deploy
+    # Only pushes to main of this repository: never the nightly run, and never a pull request from a fork.
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: ${{ vars.PROD_WEB_URL }}
+    env:
+      SMOKE_API_URL: ${{ vars.PROD_API_URL }}
+      SMOKE_WEB_URL: ${{ vars.PROD_WEB_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { ref: '${{ env.SHA }}' }
+      - name: Settings
+        run: |
+          [ -n "$SMOKE_API_URL" ] && [ -n "$SMOKE_WEB_URL" ] || { echo "::error::Set the variables PROD_API_URL and PROD_WEB_URL"; exit 1; }
+      - name: API
+        env:
+          HOOK: ${{ secrets.API_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$HOOK" ]; then curl -fsS --retry 3 -X POST "$HOOK" -o /dev/null; else echo "No API_DEPLOY_HOOK_URL: the host deploys main by itself"; fi
+          # The website is built against the API, so wait until the new API answers.
+          SMOKE_WEB_URL='' SMOKE_COMMIT="$SHA" SMOKE_WAIT=900 node scripts/ci/smoke.mjs
+      - name: Website
+        env:
+          HOOK: ${{ secrets.WEB_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$HOOK" ]; then curl -fsS --retry 3 -X POST "$HOOK" -o /dev/null; sleep 240; else echo "No WEB_DEPLOY_HOOK_URL: the host deploys main by itself"; fi
+      - name: Check the live site
+        run: SMOKE_WAIT=300 node scripts/ci/smoke.mjs

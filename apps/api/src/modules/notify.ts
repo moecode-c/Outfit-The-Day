@@ -71,10 +71,10 @@ export class NotifyService {
 
   private async deliver(userId: any, type: string, title: T, link?: string, email?: { body: T }) {
     if (!userId) return;
+    const u = await this.users.findById(userId).lean<any>();
+    if (!u || u.deletedAt) return; // nobody is left to read it
     await this.notifications.create({ user: userId, type, title, link });
     if (!email) return;
-    const u = await this.users.findById(userId).lean<any>();
-    if (!u) return;
     const loc = u.locale === 'ar' ? 'ar' : 'en';
     const url = link ? `${this.webUrl}/${loc}${link}` : undefined;
     const sent = this.mail(

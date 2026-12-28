@@ -1,4 +1,4 @@
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { Readable } from 'stream';
@@ -11,6 +11,8 @@ export interface Storage {
   put(visibility: Visibility, key: string, body: Buffer, mime: string): Promise<void>;
   /** Null when the object does not exist. */
   get(visibility: Visibility, key: string): Promise<{ body: Readable; mime?: string; size?: number } | null>;
+  /** Fine when the object is already gone. */
+  remove(visibility: Visibility, key: string): Promise<void>;
 }
 
 export const uploadRoot = () => path.resolve(process.env.UPLOAD_DIR ?? './uploads');
@@ -38,6 +40,10 @@ export class DiskStorage implements Storage {
     } catch {
       return null;
     }
+  }
+
+  async remove(visibility: Visibility, key: string) {
+    await fs.rm(this.file(visibility, key), { force: true });
   }
 }
 
@@ -93,6 +99,10 @@ export class R2Storage implements Storage {
       if (e instanceof NoSuchKey || e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) return null;
       throw e;
     }
+  }
+
+  async remove(visibility: Visibility, key: string) {
+    await this.client.send(new DeleteObjectCommand(this.location(visibility, key)));
   }
 }
 

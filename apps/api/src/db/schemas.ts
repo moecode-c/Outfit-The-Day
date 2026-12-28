@@ -43,6 +43,7 @@ export const UserSchema = new Schema(
     // One sha256 per signed-in device (newest last, capped), so signing in on a phone keeps the laptop signed in.
     refreshHashes: { type: [String], default: [], select: false },
     blockedAt: Date,
+    deletedAt: Date, // erased at the person's own request; the row stays because past orders point to it
     codFailures: { type: Number, default: 0 },
     addresses: [AddressSchema],
     wishlist: [{ type: ObjectId, ref: 'Product' }],

@@ -17,6 +17,8 @@ export default defineConfig({
   reporter: CI ? [['list'], ['html', { open: 'never' }], ['github']] : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: process.env.WEB_URL ?? 'http://localhost:3100',
+    // PW_CHANNEL=chrome uses the Chrome that is installed instead of Playwright's own download.
+    ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

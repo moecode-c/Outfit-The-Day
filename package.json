@@ -8,7 +8,7 @@
     "lint": "pnpm -r lint",
     "seed": "pnpm --filter api seed",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter api test && pnpm --filter web test",
+    "test": "pnpm --filter api test && pnpm --filter web test && pnpm --filter mobile test",
     "test:all": "node scripts/test-all.mjs"
   }
 }

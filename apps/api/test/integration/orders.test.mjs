@@ -168,3 +168,47 @@ describe('order emails', () => {
     await c.ok('POST', `/orders/sub/${sub._id}/cancel`, { reason: 'Test cleanup' });
   });
 });
+
+describe('deleting an account', () => {
+  const pw = { password: 'Shopper123!' };
+  const erase = (c, body = pw) => c.call('DELETE', '/account', body);
+
+  it('needs the password, and refuses brands and admins', async () => {
+    const c = await freshCustomer();
+    assert.equal((await erase(c, { password: 'nope' })).status, 400);
+    assert.equal((await erase(c, {})).status, 400);
+    assert.equal((await erase(await as('nour'), { password: 'Seller123!' })).status, 403);
+    assert.equal((await erase(await as('admin'), { password: 'Admin123!' })).status, 403);
+    assert.equal((await c.get('/auth/me')).status, 200, 'still there');
+  });
+
+  it('waits for an open order, then erases who the person was but keeps the order', async () => {
+    const c = await shopperWithAddress();
+    const { number } = await c.ok('POST', '/orders', { items: [{ product: B.p._id, variant: B.v._id, qty: 1 }], addressId: c.addressId, paymentMethod: 'COD' });
+    const sub = (await c.ok('GET', '/orders/' + number)).subOrders[0];
+    assert.equal((await erase(c)).status, 400, 'order in progress');
+    assert.equal((await client().login({ identifier: c.email, password: pw.password })) !== null, true, 'not left blocked');
+
+    await c.ok('POST', `/orders/sub/${sub._id}/cancel`, { reason: 'Changed my mind' });
+    const other = await client().login({ identifier: c.email, password: pw.password });
+    assert.equal((await erase(c)).status, 200);
+    assert.equal((await c.get('/auth/me')).status, 401, 'signed out here');
+    assert.equal((await other.get('/auth/me')).status, 401, 'and on other devices');
+    assert.equal((await other.post('/auth/refresh')).status, 401);
+    assert.equal((await client().post('/auth/login', { identifier: c.email, password: pw.password })).status, 401);
+
+    const seen = await (await as('kemet')).ok('GET', `/seller/orders/${sub._id}`);
+    const text = JSON.stringify(seen);
+    assert.ok(!text.includes(c.email) && !text.includes('01001234567') && !text.includes('Abbas El Akkad'), 'no personal details left');
+    const admin = await as('admin');
+    assert.equal((await admin.ok('GET', '/admin/outbox')).filter((m) => m.to === c.email).length, 0, 'emails erased');
+  });
+
+  it('frees the email address and phone number for a new account', async () => {
+    const c = await freshCustomer();
+    const { phone } = (await c.get('/auth/me')).data;
+    assert.equal((await erase(c)).status, 200);
+    const again = await client().post('/auth/register', { name: 'Back Again', email: c.email, phone, password: pw.password });
+    assert.ok(again.status < 300, JSON.stringify(again.data));
+  });
+});

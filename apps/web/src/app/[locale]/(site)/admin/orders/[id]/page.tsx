@@ -16,6 +16,7 @@ export default function AdminOrder() {
   const { id } = useParams<{ id: string }>();
   const t = useTranslations('admin');
   const to = useTranslations('orders');
+  const ts = useTranslations('seller');
   const locale = useLocale();
   const { data: s, loading, reload, error: loadError } = useLoad<any>(() => api(`/admin/orders/${id}`), [id]);
   const [note, setNote] = useState('');
@@ -76,7 +77,7 @@ export default function AdminOrder() {
         </div>
         <aside className="space-y-6">
           <div className="border border-line p-5 text-sm">
-            <p className="label mb-3">{t('customers')}</p>
+            <p className="label mb-3">{ts('customer')}</p>
             <p>{s.customer?.name}</p><p className="text-muted">{s.customer?.email}</p><p className="text-muted" dir="ltr">{s.customer?.phone}</p>
             <p className="mt-2 text-xs text-muted">COD failures: {s.customer?.codFailures ?? 0}</p>
           </div>

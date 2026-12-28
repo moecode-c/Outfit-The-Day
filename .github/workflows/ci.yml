@@ -13,6 +13,10 @@ on:
         description: Also run the cross-browser E2E suite (Firefox, WebKit, iPhone Safari)
         type: boolean
         default: false
+      ios:
+        description: Also compile the iPhone app
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -45,7 +49,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: actionlint
         run: |
-          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
 
   # ── Static checks ────────────────────────────────────────────────────────────
@@ -56,9 +60,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
-      - name: Lint (api + web)
+      - name: Lint (api + web + mobile)
         run: pnpm -r lint
-      - name: Type-check (api + web)
+      - name: Type-check (api + web + mobile)
         run: pnpm -r typecheck
       - name: No stray .only in tests
         run: |
@@ -107,7 +111,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: apps/web/.next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'apps/web/messages/**', 'packages/shared/src/**') }}
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/shared/messages/**', 'packages/shared/src/**') }}
           restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: Build shared, API and web
         run: pnpm build
@@ -237,6 +241,15 @@ jobs:
             web.log
           retention-days: 7
 
+  # ── Mobile app: unit tests, bundles, Android build, tests on an emulator ─────
+  mobile:
+    name: Mobile
+    needs: build
+    uses: ./.github/workflows/mobile.yml
+    with:
+      # The iPhone build is slow: nightly, on main, or when asked for on a manual run.
+      ios: ${{ github.event_name == 'schedule' || github.event_name == 'push' || inputs.ios == true }}
+
   # ── Lighthouse: accessibility (enforced), performance/SEO/best practices (reported)
   lighthouse:
     name: Lighthouse
@@ -312,7 +325,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [workflow-lint, quality, unit, build, api, e2e, lighthouse, secrets, dependency-review]
+    needs: [workflow-lint, quality, unit, build, api, e2e, mobile, lighthouse, secrets, dependency-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

@@ -26,7 +26,9 @@ class HealthController {
   @Public()
   @Get()
   check() {
-    return { status: 'ok', service: 'otd-api', db: Number(this.conn.readyState) === 1 ? 'up' : 'down', time: new Date().toISOString() };
+    // Set by the host (Render, Railway); lets a deployment see when the new version is live.
+    const commit = (process.env.RENDER_GIT_COMMIT ?? process.env.RAILWAY_GIT_COMMIT_SHA)?.slice(0, 7);
+    return { status: 'ok', service: 'otd-api', commit, db: Number(this.conn.readyState) === 1 ? 'up' : 'down', time: new Date().toISOString() };
   }
 }
 

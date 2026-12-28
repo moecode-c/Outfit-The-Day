@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from '@/i18n/routing';
-import { cx, digits, tx } from '@/lib/format';
+import { cx, digits, sortSizes, tx } from '@/lib/format';
 import { Button, Check, Drawer, Input } from '../ui';
 
 const COLOR_HEX: Record<string, string> = {
@@ -89,7 +89,7 @@ export function Filters({ facets, categories, hide = [] }: { facets: any; catego
       {facets?.sizes?.length > 0 && (
         <Section title={t('size')}>
           <div className="flex flex-wrap gap-2">
-            {facets.sizes.map((s: any) => (
+            {[...facets.sizes].sort((a: any, b: any) => sortSizes(a._id, b._id)).map((s: any) => (
               <button key={s._id} onClick={() => toggle('size', s._id)} className={cx('min-w-11 border px-2 py-2 text-xs transition-colors', list('size').includes(s._id) ? 'border-ink bg-ink text-canvas' : 'border-line hover:border-ink')}>
                 {s._id}
               </button>

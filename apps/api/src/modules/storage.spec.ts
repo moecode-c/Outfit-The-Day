@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
@@ -91,5 +91,25 @@ describe('R2Storage', () => {
     expect(await new R2Storage(cfg, { send: jest.fn().mockRejectedValue(missing) } as any).get('public', 'x.png')).toBeNull();
     const boom = new Error('network');
     await expect(new R2Storage(cfg, { send: jest.fn().mockRejectedValue(boom) } as any).get('public', 'x.png')).rejects.toBe(boom);
+  });
+});
+
+describe('removing a file', () => {
+  it('erases it from disk, and does not mind when it is already gone', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'otd-store-'));
+    const s = new DiskStorage(root);
+    await s.put('private', 'id.pdf', Buffer.from('x'));
+    await s.remove('private', 'id.pdf');
+    expect(await s.get('private', 'id.pdf')).toBeNull();
+    await expect(s.remove('private', 'id.pdf')).resolves.toBeUndefined();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('asks R2 to delete exactly that object', async () => {
+    const send = jest.fn().mockResolvedValue({});
+    const s = new R2Storage({ accountId: 'a', accessKeyId: 'k', secretAccessKey: 's', bucket: 'b' }, { send });
+    await s.remove('private', 'id.pdf');
+    expect(send.mock.calls[0][0]).toBeInstanceOf(DeleteObjectCommand);
+    expect(send.mock.calls[0][0].input).toEqual({ Bucket: 'b', Key: 'private/id.pdf' });
   });
 });

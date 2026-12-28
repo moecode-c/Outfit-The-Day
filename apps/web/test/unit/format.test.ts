@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cx, date, firstImage, money, secondImage, toEgp, toPiasters, tx } from '@/lib/format';
+import { cx, date, firstImage, money, secondImage, toEgp, toPiasters, tx, sortSizes } from '@/lib/format';
 
 describe('tx', () => {
   it('picks the locale and falls back to the other language', () => {
@@ -53,5 +53,15 @@ describe('helpers', () => {
     expect(secondImage(p)).toBe('2.jpg');
     expect(secondImage({ colors: [{ images: ['1.jpg'] }, { images: ['3.jpg'] }] })).toBe('3.jpg');
     expect(firstImage(null)).toBe('');
+  });
+});
+
+describe('sortSizes', () => {
+  const order = (...s: string[]) => [...s].sort(sortSizes);
+  it('puts letters in wearing order, then numbers, then words', () => {
+    expect(order('ONE SIZE', 'XL', '38', 'S', '7', 'L', 'XS', 'M', '36', '2XL')).toEqual(['XS', 'S', 'M', 'L', 'XL', '2XL', '7', '36', '38', 'ONE SIZE']);
+  });
+  it('puts months before years', () => {
+    expect(order('4Y', '2Y', '6-12M', '0-3M')).toEqual(['0-3M', '6-12M', '2Y', '4Y']);
   });
 });

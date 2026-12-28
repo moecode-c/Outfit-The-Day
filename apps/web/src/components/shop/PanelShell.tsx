@@ -30,9 +30,14 @@ export function PanelShell({
 
   useEffect(() => {
     if (loading) return;
-    if (me) signingOut = false;
-    if (!me) router.replace(signingOut ? '/' : `/login?next=${encodeURIComponent(pathname)}`);
-    else if (!ok) router.replace('/');
+    if (!me) {
+      router.replace(signingOut ? '/' : `/login?next=${encodeURIComponent(pathname)}`);
+      // A panel opened later by the same visitor asks to sign in as usual.
+      if (signingOut) setTimeout(() => (signingOut = false), 1500);
+      return;
+    }
+    signingOut = false;
+    if (!ok) router.replace('/');
   }, [loading, me, ok, pathname, router]);
 
   if (loading || !ok) return <div className="px-10"><Loading /></div>;

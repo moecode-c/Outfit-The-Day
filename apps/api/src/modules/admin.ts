@@ -155,7 +155,7 @@ export class AdminController {
       this.ledger.aggregate([{ $match: { type: { $ne: 'PAYMENT' } } }, { $group: { _id: '$type', t: { $sum: '$amount' } } }]),
       this.ledger.aggregate([{ $group: { _id: '$seller', b: { $sum: '$amount' } } }, { $match: { b: { $gt: 0 } } }, { $group: { _id: null, t: { $sum: '$b' } } }]),
       this.sellers.countDocuments({ status: 'APPROVED' }),
-      this.users.countDocuments({ role: 'CUSTOMER' }),
+      this.users.countDocuments({ role: 'CUSTOMER', deletedAt: null }),
       this.orders.countDocuments(),
       this.subs.aggregate([
         { $match: { status: 'DELIVERED' } },
@@ -195,7 +195,7 @@ export class AdminController {
   @Get('users')
   async usersList(@Query() q: any) {
     const { page, limit, skip } = paginate(q, 100);
-    const f: any = {};
+    const f: any = { deletedAt: null };
     if (q.role) f.role = q.role;
     if (q.q) f.$or = ['name', 'email', 'phone'].map((k) => ({ [k]: { $regex: escapeRegex(q.q), $options: 'i' } }));
     const [items, total] = await Promise.all([

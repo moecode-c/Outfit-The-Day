@@ -1,4 +1,5 @@
 'use client';
+import { joinBags, type BagItem } from '@otd/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, del, post, put, rememberSession } from './api';
 
@@ -19,7 +20,7 @@ type AuthCtx = { me: Me | null; loading: boolean; reload: () => Promise<Me | nul
 const AuthContext = createContext<AuthCtx>({ me: null, loading: true, reload: async () => null, logout: async () => {} });
 
 /* ───────── Bag ───────── */
-export type BagItem = { product: string; variant: string; qty: number };
+export type { BagItem };
 /** The most of one size per order (the API refuses more, and would refuse to price the whole bag). */
 export const MAX_QTY = 20;
 type BagCtx = {
@@ -40,6 +41,15 @@ type WishCtx = { ids: Set<string>; ready: boolean; toggle: (id: string) => Promi
 const WishContext = createContext<WishCtx>({ ids: new Set(), ready: false, toggle: async () => false });
 
 const BAG_KEY = 'otd-bag';
+const SAVED_KEY = 'otd-bag-saved'; // the account whose saved bag is the same as the one in this browser
+const savedFor = (id?: string | null) => {
+  try {
+    if (id === undefined) return localStorage.getItem(SAVED_KEY);
+    if (id) localStorage.setItem(SAVED_KEY, id);
+    else localStorage.removeItem(SAVED_KEY);
+  } catch {}
+  return null;
+};
 const readBag = (): BagItem[] => {
   try {
     const saved = JSON.parse(localStorage.getItem(BAG_KEY) || '[]');
@@ -59,6 +69,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [wishReady, setWishReady] = useState(false);
   const syncing = useRef(false); // merge with the server bag started
   const synced = useRef(false); // ...and finished: only then is the bag saved back
+  const received = useRef<BagItem[] | null>(null); // a bag that was loaded, not changed by the shopper here
+  const now = useRef(items);
+  const [attempt, setAttempt] = useState(0);
+  const receive = useCallback((bag: BagItem[]) => {
+    received.current = bag;
+    setItems(bag);
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -75,19 +92,23 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setItems(readBag());
+    receive(readBag());
     setBagLoaded(true);
     void reload();
-  }, [reload]);
+  }, [reload, receive]);
 
   // Products are often opened in several tabs: every tab follows the same bag instead of overwriting the others'.
   useEffect(() => {
     const on = (e: StorageEvent) => {
-      if (e.key === BAG_KEY) setItems(readBag());
+      if (e.key === BAG_KEY) receive(readBag()); // the tab that changed it saves it
     };
     window.addEventListener('storage', on);
     return () => window.removeEventListener('storage', on);
-  }, []);
+  }, [receive]);
+
+  useEffect(() => {
+    now.current = items;
+  }, [items]);
 
   // On login: merge the guest bag with the saved server bag, load wishlist.
   useEffect(() => {
@@ -103,24 +124,23 @@ export function Providers({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const server = await api<BagItem[]>('/account/cart');
-        setItems((local) => {
-          const merged = [...server];
-          for (const l of local) {
-            const s = merged.find((x) => x.variant === l.variant);
-            if (s) s.qty = Math.max(s.qty, l.qty);
-            else merged.push(l);
-          }
-          return merged;
-        });
-      } catch {}
-      // Saving before the merge would overwrite the saved server bag with the guest bag.
-      synced.current = true;
+        // Saving before this would overwrite the saved server bag with the guest bag.
+        synced.current = true;
+        if (savedFor() === me.id) receive(server);
+        else setItems(joinBags(server, now.current, false));
+      } catch {
+        setTimeout(() => {
+          if (synced.current) return;
+          syncing.current = false;
+          setAttempt((n) => n + 1);
+        }, 10_000);
+      }
       try {
         setWish(new Set(await api<string[]>('/account/wishlist/ids')));
         setWishReady(true);
       } catch {}
     })();
-  }, [me]);
+  }, [me, attempt, receive]);
 
   // Persist bag locally and (debounced) on the server for logged-in users.
   useEffect(() => {
@@ -128,8 +148,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem(BAG_KEY, JSON.stringify(items));
     } catch {}
+    if (items === received.current) return;
+    savedFor(null);
     if (!me || !synced.current) return;
-    const t = setTimeout(() => put('/account/cart', { items }).catch(() => {}), 600);
+    const t = setTimeout(() => put('/account/cart', { items }).then(() => now.current === items && savedFor(me.id)).catch(() => {}), 600);
     return () => clearTimeout(t);
   }, [items, me, bagLoaded]);
 

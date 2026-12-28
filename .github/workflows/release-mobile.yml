@@ -1,0 +1,107 @@
+# Builds the app for the stores. Run it by hand, or push a tag such as mobile-v1.0.0.
+# What has to be set up first is listed in TESTING.md ("Releasing the mobile app").
+name: Release mobile app
+
+on:
+  push:
+    tags: ['mobile-v*']
+  workflow_dispatch:
+    inputs:
+      ios:
+        description: Also build the iPhone app (Expo EAS, needs an Apple developer account)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-mobile
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CI: 1
+  APP_ENV: production
+  EXPO_NO_TELEMETRY: 1
+  EXPO_PUBLIC_API_URL: ${{ vars.MOBILE_API_URL }}
+  EXPO_PUBLIC_WEB_URL: ${{ vars.MOBILE_WEB_URL }}
+  EXPO_PUBLIC_UPLOADS_URL: ${{ vars.MOBILE_UPLOADS_URL }}
+  # Stores refuse a build whose number is not higher than the last one.
+  BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  test:
+    name: Lint, type-check, unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The app must know where the live API and website are
+        run: |
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_WEB_URL; do
+            [[ "${!v}" == https://* ]] || { echo "::error::Set the repository variables MOBILE_API_URL and MOBILE_WEB_URL to https addresses"; exit 1; }
+          done
+          node scripts/ci/smoke.mjs
+        env:
+          SMOKE_API_URL: ${{ vars.MOBILE_API_URL }}
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter mobile lint && pnpm --filter mobile typecheck && pnpm --filter mobile test --ci
+
+  android:
+    name: Android (Play Store bundle + APK)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: mobile-release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/android
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::The signing key is not set up (ANDROID_KEYSTORE_BASE64)"; exit 1; }
+          export OTD_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$OTD_KEYSTORE"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 -d > "$OTD_KEYSTORE"
+          ./gradlew bundleRelease assembleRelease --console=plain
+        working-directory: apps/mobile/android
+      - name: The app must be signed with the release key
+        run: |
+          signer=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)
+          echo "$signer"
+          if grep -q "Android Debug" <<< "$signer"; then echo "::error::Signed with the debug key"; exit 1; fi
+        working-directory: apps/mobile/android
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: otd-android-${{ github.run_number }}
+          path: |
+            apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  ios:
+    name: iPhone (Expo EAS)
+    if: github.event_name == 'workflow_dispatch' && inputs.ios
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: mobile-release
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+      - name: Build
+        run: |
+          [ -n "$EXPO_TOKEN" ] && [ -n "$EAS_PROJECT_ID" ] || { echo "::error::Set the secret EXPO_TOKEN and the variable EAS_PROJECT_ID"; exit 1; }
+          # The build runs on Expo's computers: pass on the addresses that are set here.
+          node -e "const f='eas.json',c=JSON.parse(require('fs').readFileSync(f));for(const k of ['APP_ENV','BUILD_NUMBER','EAS_PROJECT_ID','EXPO_PUBLIC_API_URL','EXPO_PUBLIC_WEB_URL','EXPO_PUBLIC_UPLOADS_URL'])if(process.env[k])(c.build.production.env??={})[k]=process.env[k];require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          npx --yes eas-cli@28.5.0 build --platform ios --profile production --non-interactive
+        working-directory: apps/mobile
