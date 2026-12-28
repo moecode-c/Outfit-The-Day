@@ -1,0 +1,13 @@
+name: Prepare the Android project
+description: Java, Gradle cache and the native project generated from app.config.ts. Set EXPO_PUBLIC_API_URL before using it.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      with: { distribution: temurin, java-version: '17' }
+    - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+    - name: Generate the native project
+      shell: bash
+      working-directory: apps/mobile
+      run: npx expo prebuild --platform android --no-install

@@ -57,7 +57,7 @@ export default function SellerReturns() {
                     ))}
                   </div>
                 )}
-                <p className="mt-4 text-xs text-muted">{r.returnShippingPaidBy === 'SELLER' ? tr('shippingSeller') : tr('shippingCustomer')}{r.status === 'REQUESTED' && r.sellerDeadline && ` · ${t('deadline', { date: date(r.sellerDeadline, locale, true) })}`}</p>
+                <p className="mt-4 text-xs text-muted">{r.returnShippingPaidBy === 'SELLER' ? t('returnShippingYou') : t('returnShippingCustomer')}{r.status === 'REQUESTED' && r.sellerDeadline && ` · ${t('deadline', { date: date(r.sellerDeadline, locale, true) })}`}</p>
                 {r.adminNote && <p className="mt-2 text-sm italic">OTD: {r.adminNote}</p>}
                 <div className="mt-5 flex flex-wrap gap-3">
                   {r.status === 'REQUESTED' && <>

@@ -86,8 +86,8 @@ export class AuthService {
   }
 
   async me(id: string) {
-    const u = await this.users.findById(id).select('name email phone role adminPerms locale emailVerifiedAt').lean<any>();
-    if (!u) throw new UnauthorizedException();
+    const u = await this.users.findById(id).select('name email phone role adminPerms locale emailVerifiedAt deletedAt').lean<any>();
+    if (!u || u.deletedAt) throw new UnauthorizedException();
     const seller = u.role === 'SELLER' || u.role === 'CUSTOMER'
       ? await this.sellers.findOne({ user: u._id }).select('status slug storeName statusReason').lean()
       : null;

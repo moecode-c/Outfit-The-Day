@@ -2,22 +2,25 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { PageTitle } from '@/components/shop/PanelShell';
-import { Button, ErrorText, Field, Input, Select, toast, useAction } from '@/components/ui';
+import { Button, ErrorText, Field, Input, Modal, Select, toast, useAction } from '@/components/ui';
 import { usePathname, useRouter } from '@/i18n/routing';
-import { patch, post } from '@/lib/api';
+import { del, patch, post } from '@/lib/api';
 import { useAuth } from '@/lib/store';
 
 export default function ProfilePage() {
   const t = useTranslations('account');
   const ta = useTranslations('auth');
   const tc = useTranslations('common');
-  const { me, reload } = useAuth();
+  const { me, reload, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [f, setF] = useState({ name: '', phone: '', locale: 'en' });
   const [pw, setPw] = useState({ current: '', next: '' });
   const save = useAction();
   const change = useAction();
+  const erase = useAction();
+  const [deleting, setDeleting] = useState(false);
+  const [password, setPassword] = useState('');
 
   useEffect(() => {
     if (me) setF({ name: me.name, phone: me.phone ?? '', locale: me.locale || 'en' });
@@ -70,6 +73,32 @@ export default function ProfilePage() {
           <Button variant="outline" loading={change.busy}>{t('changePassword')}</Button>
         </form>
       </div>
+
+      {me?.role === 'CUSTOMER' && (
+        <div className="mt-20 max-w-4xl border-t border-line pt-8">
+          <button type="button" className="label text-danger underline underline-offset-4" onClick={() => { setPassword(''); setDeleting(true); }}>{t('deleteAccount')}</button>
+        </div>
+      )}
+      <Modal open={deleting} onClose={() => setDeleting(false)} title={t('deleteTitle')}>
+        <form
+          className="space-y-6"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void erase.run(async () => {
+              await del('/account', { password });
+              setDeleting(false);
+              await logout();
+              router.replace('/');
+              toast(t('deleted'));
+            });
+          }}
+        >
+          <p className="text-muted">{t('deleteText')}</p>
+          <Field label={t('deleteConfirm')}><Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></Field>
+          <ErrorText error={erase.error} />
+          <Button loading={erase.busy}>{t('deleteAccount')}</Button>
+        </form>
+      </Modal>
     </>
   );
 }

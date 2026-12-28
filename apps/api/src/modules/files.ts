@@ -110,6 +110,14 @@ export class FilesService {
     await this.files.updateOne({ key }, { $addToSet: { visibleTo: { $each: userIds.filter(Boolean) } } });
   }
 
+  /** Erases private files for good (an ID document whose application was withdrawn). */
+  async erase(urls: (string | undefined | null)[]) {
+    for (const key of urls.map((u) => this.keyOf(u)).filter(Boolean)) {
+      await this.files.deleteOne({ key, visibility: 'private' });
+      await this.storage.remove('private', key);
+    }
+  }
+
   async readPrivate(key: string, user: AuthUser) {
     const f = await this.files.findOne({ key, visibility: 'private' }).lean<any>();
     if (!f) throw new NotFoundException();

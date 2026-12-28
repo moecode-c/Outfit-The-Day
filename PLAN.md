@@ -70,7 +70,6 @@ Outfit-The-Day/
 │  │  │  └─ admin/            dashboard, sellers, products, reviews, categories, coupons, orders, returns,
 │  │  │                       finance, users, admins, content, shipping, reports, outbox, settings
 │  │  ├─ src/components/      UI kit, shop components, seller editor, panel shells
-│  │  ├─ messages/            en.json, ar.json
 │  │  └─ e2e/, test/unit/     Playwright and Vitest tests
 │  └─ api/                    NestJS 11 + Mongoose
 │     ├─ src/modules/         auth, account (+ geo), catalog, files, orders, notify, finance, admin
@@ -145,13 +144,14 @@ Status as of November 2026: ✅ done · 🟡 done except the items in bold.
 | 4 | **Operations** | Seller order pipeline, tracking, cancellations, returns, reviews, notifications (email + in-site bell), invoices, seller dashboard | ✅ Printable pages plus generated PDF invoices |
 | 5 | **Money and promotions** | Coupons, commission engine and ledger, coupon credits, invoices per cycle, seller payments and admin verification, late-payment jobs, statements | ✅ PDF/XLSX statements, PDF commission invoices |
 | 6 | **Admin and launch** | Admin panels, CMS, reports and exports, admin permissions, SEO, performance, security review, backups, legal pages, deployment | 🟡 Panels, CMS, CSV/XLSX reports, permissions, rate limits, file checks, SEO, CSRF tokens, production config checks and backup scripts are done. **Still to do: final legal text, deployment** |
+| 7 | **Mobile app** | React Native app (Android, iPhone) with every page of the website, on the same API; account deletion | 🟡 Built and tested on Android. **Still to do: a first run on an iPhone, store accounts and listings** |
 
 ### Remaining before launch
 1. Deployment, step by step in the [README](README.md#deployment): web on Vercel, API on Railway/Render, MongoDB Atlas, domain, email account. Set `SITE_URL` on the web app to the real domain, since canonical URLs, hreflang and the sitemap are built from it. On the API set `NODE_ENV=production`, real JWT secrets, `PROXY_SECRET` (same on the web app), `WEB_ORIGIN` and the `R2_*` settings (it will not start without them), turn on Atlas Cloud Backup, and schedule `pnpm --filter api backup`.
 2. Final legal text (terms, privacy, returns, seller agreement) reviewed by a lawyer.
 
 ## 8. Phase 2+ (out of the MVP)
-Payment gateway (Paymob/Fawry), automatic payment verification, payouts, courier integration, native apps, buyer–seller chat, AI recommendations and visual search, virtual try-on, Meilisearch, seller ads, loyalty points, seller-created coupons, security deposits, fraud detection.
+Payment gateway (Paymob/Fawry), automatic payment verification, payouts, courier integration, push notifications in the mobile app, buyer–seller chat, AI recommendations and visual search, virtual try-on, Meilisearch, seller ads, loyalty points, seller-created coupons, security deposits, fraud detection.
 
 ## 9. Before launch, the owner provides
 Commission % and billing cycle · logo and brand assets · hero photography/video · legal pages reviewed by an Egyptian lawyer (terms, privacy, returns, seller agreement) · the platform's InstaPay account · domain · SMTP account (Resend works over SMTP) · R2 bucket.

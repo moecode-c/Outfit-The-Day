@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import ar from '../../messages/ar.json';
-import en from '../../messages/en.json';
+import ar from '@otd/shared/messages/ar.json';
+import en from '@otd/shared/messages/en.json';
 
 type Tree = { [k: string]: string | Tree };
 

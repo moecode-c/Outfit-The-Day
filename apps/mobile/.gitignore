@@ -1,0 +1,13 @@
+# Native projects are generated from app.config.ts (expo prebuild)
+/android
+/ios
+.expo
+dist
+expo-env.d.ts
+artifacts
+*.apk
+*.aab
+*.jks
+*.keystore
+artifacts
+coverage

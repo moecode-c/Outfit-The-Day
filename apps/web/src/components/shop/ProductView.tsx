@@ -3,23 +3,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useLocale, useTranslations } from 'next-intl';
 import { Fragment, useMemo, useState } from 'react';
 import { Link } from '@/i18n/routing';
-import { cx, tx } from '@/lib/format';
+import { cx, sortSizes, tx } from '@/lib/format';
 import { imgUrl } from '@/lib/image';
 import { MAX_QTY, useBag } from '@/lib/store';
 import { Button, Modal, Price, Stars, toast } from '../ui';
 import { Img } from '../Img';
 import { Heart } from './ProductCard';
-
-const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
-export const sortSizes = (a: string, b: string) => {
-  const ia = SIZE_ORDER.indexOf(a.toUpperCase());
-  const ib = SIZE_ORDER.indexOf(b.toUpperCase());
-  if (ia >= 0 && ib >= 0) return ia - ib;
-  const na = parseFloat(a);
-  const nb = parseFloat(b);
-  if (!isNaN(na) && !isNaN(nb)) return na - nb;
-  return a.localeCompare(b);
-};
 
 export function SizeGuideTable({ guide }: { guide: any }) {
   const locale = useLocale();

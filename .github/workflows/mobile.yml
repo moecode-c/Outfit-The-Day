@@ -1,0 +1,170 @@
+# The mobile app's part of CI. Called by ci.yml, after its "build" job has built the API.
+name: Mobile
+
+on:
+  workflow_call:
+    inputs:
+      ios:
+        description: Also compile the iPhone app (slow macOS runner)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CI: 1
+  FORCE_COLOR: 1
+  EXPO_NO_TELEMETRY: 1
+
+jobs:
+  # ── Unit tests, project health, and the JavaScript bundle of both platforms ──
+  checks:
+    name: Tests, Expo Doctor, bundles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+      - name: Unit tests (session handling, links, money, product form, same pages as the website, translations)
+        run: pnpm --filter mobile test --ci --coverage --coverageReporters=json-summary --coverageReporters=text-summary
+      - name: Coverage summary
+        run: node scripts/ci/coverage-summary.mjs
+      - name: Expo Doctor (dependency versions and configuration)
+        run: npx --yes expo-doctor@1.21.9
+        working-directory: apps/mobile
+      - name: Bundle for Android and iPhone
+        env:
+          EXPO_PUBLIC_API_URL: https://api.example.com
+          APP_ENV: production
+        run: |
+          npx expo export --platform android --platform ios --output-dir dist
+          {
+            echo "### Mobile bundles"
+            echo
+            echo "| Platform | Size |"
+            echo "|---|---|"
+            for p in android ios; do echo "| $p | $(du -sh "dist/_expo/static/js/$p" | cut -f1) |"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+        working-directory: apps/mobile
+      - name: A production build without an https API address must be refused
+        env:
+          EXPO_PUBLIC_API_URL: http://api.example.com
+          APP_ENV: production
+        run: |
+          if npx expo config --type public > /dev/null 2>&1; then
+            echo "::error::The configuration accepted a plain http API address for production"; exit 1
+          fi
+        working-directory: apps/mobile
+
+  # ── Release build for the emulator, pointed at the API of the test job ───────
+  android-build:
+    name: Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_API_URL: http://10.0.2.2:4000
+      EXPO_PUBLIC_WEB_URL: http://10.0.2.2:3000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/android
+      - name: Build the release app
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --console=plain
+        working-directory: apps/mobile/android
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-test-app
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # ── The installed app on an Android phone, against the real API and MongoDB ──
+  android-e2e:
+    name: Android E2E (API ${{ matrix.api-level }})
+    needs: android-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [30, 35]
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      # Test-only values; the API never honours THROTTLE_DISABLED when NODE_ENV=production.
+      MONGODB_URI: mongodb://localhost:27017/otd_test
+      JWT_ACCESS_SECRET: ci-access-secret
+      JWT_REFRESH_SECRET: ci-refresh-secret
+      WEB_ORIGIN: http://localhost:3000
+      THROTTLE_DISABLED: 'true'
+      API: http://localhost:4000/api
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+        with: { build-shared: 'false' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: build }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: android-test-app, path: app }
+      - uses: ./.github/actions/start-stack
+        with: { web: 'false' }
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: End-to-end tests
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: adb install -r app/app-release.apk && node apps/mobile/e2e/run.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: android-e2e-${{ matrix.api-level }}
+          path: |
+            apps/mobile/artifacts
+            api.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ── The iPhone app compiles (no signing) ─────────────────────────────────────
+  ios-build:
+    name: iPhone build
+    if: inputs.ios
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_API_URL: http://localhost:4000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+      - name: Generate the native project
+        run: npx expo prebuild --platform ios --no-install
+        working-directory: apps/mobile
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: apps/mobile/ios/Pods
+          key: pods-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.ts') }}
+      - name: Install pods
+        run: pod install
+        working-directory: apps/mobile/ios
+      - name: Compile for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace OTD.xcworkspace -scheme OTD -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet | tee ../../../ios.log
+        working-directory: apps/mobile/ios
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with: { name: ios-log, path: ios.log, retention-days: 7 }

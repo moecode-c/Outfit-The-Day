@@ -2,11 +2,10 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Link } from '@/i18n/routing';
-import { cx, tx } from '@/lib/format';
+import { cx, sortSizes, tx } from '@/lib/format';
 import { useBag } from '@/lib/store';
 import { Button, Price, toast } from '../ui';
 import { Img } from '@/components/Img';
-import { sortSizes } from './ProductView';
 
 /** Shop every piece of a look: pick a size per item, add each to the bag. */
 export function LookShop({ products }: { products: any[] }) {
